@@ -1,11 +1,11 @@
 {
-  "name": "silbal",
-  "owner": { "name": "jha0313" },
-  "description": "실밸개발자가 매일 쓰는 에이전트 스킬",
+  "name": "agent-skills",
+  "owner": { "name": "GilHun1077" },
+  "description": "Claude Code · Codex · Antigravity 3-에이전트 공용 커스텀 스킬 저장소",
   "plugins": [
     {
-      "name": "silbal",
-      "description": "이해한다 · 맡긴다 · 검증한다 · 매일 정리한다 — 매일 쓰는 개발자 스킬 묶음",
+      "name": "agent-skills",
+      "description": "이해한다 · 맡긴다 · 검증한다 · 매일 정리한다 · 저장소를 준비한다 — 3-에이전트 공용 스킬 묶음",
       "source": "./",
       "strict": false,
       "license": "MIT",

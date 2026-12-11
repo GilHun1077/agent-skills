@@ -1,30 +1,35 @@
-# Agent skills I use every day
+# agent-skills — Shared Skills for Claude, Codex & Antigravity
 
-[한국어](README.md) · [Changelog](CHANGELOG.md) · MIT
+[한국어](README.md) · [Continuous Eval Workflow](docs/EVAL_WORKFLOW.md) · [Changelog](CHANGELOG.md) · MIT · Upstream: [jha0313/skills_repo](https://github.com/jha0313/skills_repo)
 
-When you hand work to an AI agent, three jobs stay with you: **understanding it, verifying it, and choosing what to look at next.** These skills shrink those three jobs. The skills are written in Korean; the agent answers in your language when you ask.
+When you hand work to an AI agent, three jobs stay with you: **understanding it, verifying it, and choosing what to look at next.** This fork maintains personal custom skills compatible across **Claude Code**, **Codex**, and **Antigravity**, continuously improved through real-project field testing and automated evaluations.
+
+## Sync Across All 3 Agents
 
 ```bash
-npx skills add jha0313/skills_repo            # pick what you need
+python3 scripts/sync_skills.py            # dry-run preview
+python3 scripts/sync_skills.py --apply    # symlink into ~/.agents/skills, ~/.claude/skills, ~/.codex/skills
 ```
 
-Try it in two minutes: run `npx skills add jha0313/skills_repo --skill time-convert` and ask "What time is 2026-11-25, 2 pm Seoul in London?" → 2026-11-25 (Wed) 05:00, computed by a script. Then run `npx skills add jha0313/skills_repo --skill into` and say `ELI5, into PR <URL>`.
+Or install via `npx skills`:
 
-Claude Code plugin: `/plugin marketplace add jha0313/skills_repo` → `/plugin install silbal@silbal`
+```bash
+npx skills add GilHun1077/agent-skills
+```
+
+Claude Code plugin: `/plugin marketplace add GilHun1077/agent-skills` → `/plugin install agent-skills@agent-skills`
 
 | Group | Skill | What it does |
 |---|---|---|
-| Understand | [into](into/README.md) | Skeletons only: the order that reads best for a PR, repo, design doc, paper, thread, skill or curriculum, at three depths. On request it recasts that outline as a quiz, a short-video script or a long-video script. Pair it with a tone (ELI5, STE100) and a drawing skill (visualize) |
-| Delegate | [chief-of-staff](chief-of-staff/README.md) | One session runs many projects and shows you the three things to look at now. Usage compares status-line snapshots with the local cache and rejects local values older than 60 minutes. Flags done without command receipts, proposes cross-provider reviews for high ship tasks, and warns above 20 lesson entries. Project managers get one summary row while items needing attention stay visible. For repositories you switch on, worktrees and local branches of closed tasks are cleaned up without asking when every safety check passes (off by default; remote branches are still asked about) |
+| Understand | [into](into/README.md) | Skeletons only: best reading order for a PR, repo, design doc, paper, thread, skill or curriculum at three depths, plus quiz / shorts / longform outputs |
+| Delegate | [chief-of-staff](chief-of-staff/README.md) | One session manages multiple projects, routes tasks to workers, and surfaces the top items needing attention |
 | Delegate | [workflow-orchestrator](workflow-orchestrator/README.md) | Runs one task end to end through delegated research, planning, building, verification and review |
-| Verify | [codex-review](codex-review/README.md) | Sends a review to another vendor's model and acts only on findings that were confirmed |
-| Verify | [pr-review-lite](pr-review-lite/README.md) | Builds a REVIEW.md of repository rules, reviews a local branch against it, or installs a per-PR GitHub Actions review (🟢🟠🔴 table, optional auto-merge) |
-| Verify | [skill-evaluator](skill-evaluator/README.md) | Runs a skill in isolated sessions and grades each case with evidence |
-| Verify | [eval-writer](eval-writer/README.md) | Writes the evaluation criteria first |
-| Verify | [skills-lint](skills-lint/README.md) | Finds spec violations, overlaps and broken links in installed skills |
+| Verify | [codex-review](codex-review/README.md) | Sends a review to another vendor's model and acts only on confirmed findings |
+| Verify | [pr-review-lite](pr-review-lite/README.md) | Builds a `REVIEW.md` of repository rules, reviews a local branch against it, or installs per-PR GitHub Actions review |
+| Verify | [skill-evaluator](skill-evaluator/README.md) | Runs a skill in isolated sessions and grades each case with cited evidence |
+| Verify | [eval-writer](eval-writer/README.md) | Writes reproducible evaluation criteria (`eval_criteria.yaml`) before changing a skill |
+| Verify | [skills-lint](skills-lint/README.md) | Finds spec violations, trigger overlaps, broken links, and stale paths across Claude/Codex/Antigravity skill roots |
 | Tidy up | [time-convert](time-convert/README.md) | Time zones, weekdays and time left, computed by a script |
 | Tidy up | [disk-cleanup-analyzer](disk-cleanup-analyzer/README.md) | macOS disk usage report that protects AI session folders |
-| Tidy up | [improve-token-efficiency](improve-token-efficiency/README.md) | Tokens and cost per project from your session logs |
+| Tidy up | [improve-token-efficiency](improve-token-efficiency/README.md) | Tokens and cost per project from session logs |
 | Prepare a repo | [ai-readiness-cartography](ai-readiness-cartography/README.md) | Scores how ready a repository is for agents and draws a map (`--lang en`) |
-
-Deprecated (stub only): `presentation_slides` → [visualize](https://github.com/careerhackeralex/visualize) (skeletons: `into`); `ai-readiness-cartography-en` → `ai-readiness-cartography --lang en`.

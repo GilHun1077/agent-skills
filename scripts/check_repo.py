@@ -19,7 +19,7 @@ sys.dont_write_bytecode = True
 from skills_lint import blank_code  # noqa: E402
 SPEC = {"name", "description", "license", "compatibility", "metadata", "allowed-tools"}
 HOST = {"disable-model-invocation", "argument-hint"}  # 호스트 전용. 쓰면 README에 이유를 적는다
-LEGACY = {"presentation_slides"}  # 밑줄 이름. 설치한 사람의 경로를 깨지 않으려고 이름만 남긴다
+LEGACY: set[str] = set()  # 구버전 예외 이름 없음
 SECRET_NAME = re.compile(r"(?:^|/)(?:\.env(?:\.(?!example$)[^/]+)?|id_(?:rsa|ed25519)|[^/]+\.(?:pem|key|p12|pfx|keystore))$")
 LEAKS = [
     ("개인 절대 경로", re.compile(r"(?<![A-Za-z0-9])/(?:Users|home)/(?!(?:me|you|user|name|<[^>]+>|\$|runner|\.\.\.|…)\b)[A-Za-z0-9._-]+")),
@@ -162,6 +162,12 @@ def main():
     check_lists(found)
     check_leaks(deny)
     if a.tests:
+        root_tests = ROOT / "scripts/tests/run_tests.py"
+        if root_tests.exists():
+            r = subprocess.run([sys.executable, str(root_tests)], cwd=ROOT, capture_output=True, text=True, timeout=600)
+            print(("통과 " if r.returncode == 0 else "실패 ") + "scripts")
+            if r.returncode:
+                bad("scripts", "scripts/tests/run_tests.py 실패\n" + (r.stdout + r.stderr)[-1500:])
         for d in found:
             t = d / "tests/run_tests.py"
             if t.exists():

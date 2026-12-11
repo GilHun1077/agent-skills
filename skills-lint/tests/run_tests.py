@@ -262,6 +262,17 @@ class LintTest(unittest.TestCase):
         self.assertIn("내용 다름", r["issues"][1]["message"])
         self.assertEqual([(x["path"], x["skills"]) for x in r["roots"]], [(".claude/skills", 2), (".agents/skills", 2)])
 
+    def test_installed_antigravity_root_and_dedup(self):
+        self.skill("alpha", front("alpha"), self.p("src"))
+        for d in (".agents/skills", ".gemini/antigravity-cli/skills"):
+            os.makedirs(os.path.join(self.home, d))
+            os.symlink(self.p("src", "alpha"), os.path.join(self.home, d, "alpha"))
+        self.skill("gamma", front("gamma"), os.path.join(self.home, ".gemini/antigravity-cli/skills"))
+        r = self.lint("--fail-on", "never")
+        self.assertEqual((r["mode"], r["skills"]), ("installed", 2))
+        self.assertEqual([(x["path"], x["skills"]) for x in r["roots"]],
+                         [(".agents/skills", 1), (".gemini/antigravity-cli/skills", 2)])
+
     def test_installed_stale_paths(self):
         base = os.path.join(self.home, ".claude", "skills")
         self.write(self.p("here", "x.txt"), "")

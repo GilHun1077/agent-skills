@@ -37,7 +37,7 @@ python3 -I scripts/skills_lint.py --root .              # 저장소 하나
 python3 -I scripts/skills_lint.py --root . --json --fail-on warning
 ```
 
-- 설치된 스킬로 보는 폴더: `~/.claude/skills`, `~/.agents/skills`, `~/.codex/skills`, 지금 폴더의 `.claude/skills`, `.agents/skills`. 바로 아래 한 단계만 봅니다. 링크로 여러 번 설치한 스킬은 하나로 셉니다.
+- 설치된 스킬로 보는 폴더: `~/.claude/skills`, `~/.agents/skills`, `~/.codex/skills`, `~/.gemini/antigravity-cli/skills`, 지금 폴더의 `.claude/skills`, `.agents/skills`. 바로 아래 한 단계만 봅니다. 링크로 여러 번 설치한 스킬은 하나로 셉니다.
 - `--root`는 다섯 단계 아래까지 찾습니다. `SKILL.md`가 있는 폴더 안, 링크 폴더, 숨긴 폴더(에이전트 폴더 제외), `tests`·`fixtures`·`evals`·`node_modules`는 건너뜁니다.
 - 종료 코드: 0 문제 없음 · 1 `--fail-on` 수준 이상의 문제 있음 · 2 실행 못 함(폴더나 스킬이 없음).
 - JSON 최상위: `schema`, `mode`, `skills`, `invocable`, `desc_chars_invocable`, `roots`, `longest`, `scripts_without_tests`, `trigger_overlaps`, `counts`, `issues`, `items`.
@@ -46,8 +46,7 @@ CI 예시:
 
 ```yaml
 - uses: actions/checkout@v4
-# --allow-name은 바꿀 수 없는 옛 이름이 있을 때만. 이 저장소에는 하나 있습니다
-- run: python3 -I skills-lint/scripts/skills_lint.py --root . --fail-on error --allow-name presentation_slides
+- run: python3 -I skills-lint/scripts/skills_lint.py --root . --fail-on error
 ```
 
 `--allow-name <이름>`은 이미 설치한 사람이 있어 바꿀 수 없는 옛 이름을 하나씩 예외로 둡니다. `name-format`만 건너뛰고 다른 검사는 그대로 합니다.

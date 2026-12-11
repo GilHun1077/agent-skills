@@ -6,7 +6,7 @@
   skills_lint.py --root <폴더> [--root …]  # 저장소 하나(아래 폴더까지 찾음). CI용
   옵션: --json, --fail-on error|warning|never (기본 error), --allow-name <이름> (이름 글자 규칙만 예외)
 
-설치된 폴더: ~/.claude/skills, ~/.agents/skills, ~/.codex/skills, ./.claude/skills, ./.agents/skills.
+설치된 폴더: ~/.claude/skills, ~/.agents/skills, ~/.codex/skills, ~/.gemini/antigravity-cli/skills, ./.claude/skills, ./.agents/skills.
 규격 검사(이름·설명 길이·필드)는 https://agentskills.io/specification 기준(2026-11-24 확인).
 종료 코드: 0 문제 없음, 1 --fail-on 수준 이상의 문제 있음, 2 실행 못 함(폴더 없음, 스킬 없음).
 """
@@ -17,7 +17,14 @@ import re
 import sys
 from urllib.parse import unquote
 
-INSTALLED = ["~/.claude/skills", "~/.agents/skills", "~/.codex/skills", ".claude/skills", ".agents/skills"]
+INSTALLED = [
+    "~/.claude/skills",
+    "~/.agents/skills",
+    "~/.codex/skills",
+    "~/.gemini/antigravity-cli/skills",
+    ".claude/skills",
+    ".agents/skills",
+]
 SPEC_FIELDS = {"name", "description", "license", "compatibility", "metadata", "allowed-tools"}
 TEXT_FIELDS = {"name", "description", "license", "compatibility", "when_to_use"}
 NAME_RE = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
@@ -196,7 +203,7 @@ def broken_links(path):
 
 HOME = r"(?:~|\$HOME|\$\{HOME\}|/Users/[\w.-]+|/home/[\w.-]+)"
 REST = r"([A-Za-z0-9_./-]*)(?![^\x00-\x7f<{*$])"   # 뒤에 한글·자리 표시가 붙으면 경로가 잘린 것이라 보지 않는다
-SKILL_REF = re.compile(HOME + r"/\.(?:claude|agents|codex|cursor)/skills/([A-Za-z0-9_.-]+)" + r"(?:/" + REST + r")?(?![\w<{*$])")
+SKILL_REF = re.compile(HOME + r"/(?:\.(?:claude|agents|codex|cursor)|\.gemini/antigravity-cli)/skills/([A-Za-z0-9_.-]+)" + r"(?:/" + REST + r")?(?![\w<{*$])")
 OWN_REF = re.compile(r"(?:(?<![\w/.~}>$*\"'-])|(?<![\w/.])\./|(?:<[^>\n]*(?:skill|스킬)[^>\n]*>|\$\{?\w*SKILL\w*\}?)\"?/)"
                      r"((?:scripts|references|assets)/[A-Za-z0-9_./-]*[A-Za-z0-9_-]\.[A-Za-z0-9]{1,5})(?![\w/*<{$])", re.I)
 ABS_REF = re.compile(r"(?<![\w/.:])/(?:Users|home)/([A-Za-z0-9_.-]+)(/[A-Za-z0-9_./-]*)?")
