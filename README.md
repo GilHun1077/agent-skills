@@ -48,7 +48,7 @@ Claude Code 플러그인: `/plugin marketplace add GilHun1077/agent-skills` → 
 
 | 스킬 | 3-에이전트 지원 | 한 줄 |
 |---|---|---|
-| [chief-of-staff](chief-of-staff/README.md) | Claude · Codex · Antigravity(확장 예정) | 여러 프로젝트를 비서실장 세션 하나에 맡기고, 오늘 볼 것 3개만 받는다 |
+| [chief-of-staff](chief-of-staff/README.md) | Claude · Codex · Antigravity | 여러 프로젝트를 비서실장 세션 하나에 맡기고, 오늘 볼 것 3개만 받는다 |
 | [workflow-orchestrator](workflow-orchestrator/README.md) | Claude · Codex · Antigravity | 한 작업을 조사·계획·구현·검증·리뷰로 나눠 끝까지 위임한다 |
 
 ### 검증한다 — "통과했다는데 정말?"
@@ -66,8 +66,8 @@ Claude Code 플러그인: `/plugin marketplace add GilHun1077/agent-skills` → 
 | 스킬 | 3-에이전트 지원 | 한 줄 |
 |---|---|---|
 | [time-convert](time-convert/README.md) | Claude · Codex · Antigravity | 시간대·요일·남은 시간을 스크립트로 계산한다 |
-| [disk-cleanup-analyzer](disk-cleanup-analyzer/README.md) | macOS (Claude 세션 판정) | 맥 용량을 나눠 보여 주되 AI 세션 작업 폴더는 지키게 한다 |
-| [improve-token-efficiency](improve-token-efficiency/README.md) | Claude 세션 로그 기준 | 세션 기록으로 프로젝트별 토큰·비용을 본다 |
+| [disk-cleanup-analyzer](disk-cleanup-analyzer/README.md) | macOS (Claude·Codex·Antigravity 세션 보호) | 맥 용량을 나눠 보여 주되 AI 세션 작업 폴더는 지키게 한다 |
+| [improve-token-efficiency](improve-token-efficiency/README.md) | Claude · Codex · Antigravity (`--source`) | 세션 기록으로 프로젝트별 토큰·비용을 본다 |
 
 ### 저장소를 준비한다 — "에이전트가 자꾸 헤맨다"
 

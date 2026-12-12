@@ -357,15 +357,6 @@ def build_snapshot(repo_root: Path = ROOT) -> dict:
                 "filter": "uneval",
             }
         )
-    attention.append(
-        {
-            "priority": "P2",
-            "level": "info",
-            "title": "ai-readiness-cartography v2.3 루브릭 보정 후보",
-            "detail": "sumi 실측에서 docs/DECISIONS.md · docs/RULES.md · 단수 eval/ 과소평가 확인 → 다음 사이클 개선 후보",
-            "tab": "common",
-        }
-    )
     if git_info["behind_upstream"]:
         attention.append(
             {
