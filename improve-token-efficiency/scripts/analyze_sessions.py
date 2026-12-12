@@ -311,8 +311,154 @@ def grade_of(score):
     return "F"
 
 
-def analyze(files, pricing, label, today, owner_of=None):
-    responses, sessions, notes = read_sessions(files, owner_of)
+def read_codex_sessions(root, owner_of=None):
+    """Codex 세션 기록(rollout-*.jsonl)에서 응답·도구·토큰을 모은다."""
+    responses, sessions = [], {}
+    notes = Counter()
+    if not root or not Path(root).is_dir():
+        return responses, sessions, notes
+    files = sorted(Path(root).rglob("rollout-*.jsonl"))
+    for path in files:
+        session_id = f"codex:{path.stem}"
+        cwd, model, last_total = None, "(모델 표시 없음)", None
+        local_resps, info = [], {"tools": Counter(), "reads": Counter(), "first": None, "last": None}
+        with open(path, encoding="utf-8", errors="replace") as f:
+            for line in f:
+                if not line.strip():
+                    continue
+                try:
+                    rec = json.loads(line)
+                except (ValueError, RecursionError):
+                    notes["broken_lines"] += 1
+                    continue
+                if not isinstance(rec, dict):
+                    continue
+                ts = rec.get("timestamp")
+                if isinstance(ts, str) and re.match(r"\d{4}-\d\d-\d\d", ts):
+                    info["first"] = min(filter(None, (info["first"], ts)))
+                    info["last"] = max(filter(None, (info["last"], ts)))
+                rtype, payload = rec.get("type"), rec.get("payload")
+                if not isinstance(payload, dict):
+                    continue
+                if rtype == "session_meta" and isinstance(payload.get("cwd"), str):
+                    cwd = payload["cwd"]
+                elif rtype == "turn_context" and isinstance(payload.get("model"), str):
+                    model = payload["model"]
+                elif rtype == "response_item" and payload.get("type") in ("function_call", "custom_tool_call"):
+                    info["tools"][str(payload.get("name", "unknown"))] += 1
+                elif rtype == "event_msg" and payload.get("type") == "token_count":
+                    tinfo = payload.get("info")
+                    if not isinstance(tinfo, dict):
+                        continue
+                    total_sig = json.dumps(tinfo.get("total_token_usage"), sort_keys=True)
+                    if total_sig == last_total:
+                        notes["duplicate_lines"] += 1
+                        continue
+                    last_total = total_sig
+                    u = tinfo.get("last_token_usage")
+                    if not isinstance(u, dict):
+                        continue
+                    raw_in = count(u.get("input_tokens"))
+                    cr = count(u.get("cached_input_tokens"))
+                    cw = count(u.get("cache_write_input_tokens"))
+                    out_tok = count(u.get("output_tokens"))
+                    tokens = {"input": max(0, raw_in - cr), "cache_write_5m": cw, "cache_write_1h": 0,
+                              "cache_read": cr, "output": out_tok}
+                    if any(tokens.values()):
+                        local_resps.append({"session": session_id, "model": model, "tokens": tokens,
+                                            "unknown_ttl": 0, "fast": False, "geo_us": False})
+        owner = "ours" if not owner_of else (owner_of(cwd) if cwd else None)
+        if owner == "ours":
+            if local_resps:
+                sessions[session_id] = info
+                responses.extend(local_resps)
+        else:
+            key = "other_project" if owner == "other" else "unclear_project"
+            notes[f"{key}_responses"] += len(local_resps)
+            notes[f"{key}_tokens"] += sum(sum(r["tokens"].values()) for r in local_resps)
+    return responses, sessions, notes
+
+
+def _unquote_arg(val):
+    if not isinstance(val, str):
+        return ""
+    try:
+        parsed = json.loads(val)
+        return parsed if isinstance(parsed, str) else val
+    except ValueError:
+        return val
+
+
+def read_antigravity_sessions(root, owner_of=None):
+    """Antigravity 세션 기록(brain/*/.system_generated/logs/transcript.jsonl)에서 응답·도구·토큰을 모은다."""
+    responses, sessions = [], {}
+    notes = Counter()
+    if not root or not Path(root).is_dir():
+        return responses, sessions, notes
+    files = sorted(Path(root).glob("*/.system_generated/logs/transcript.jsonl"))
+    for path in files:
+        conv_id = path.parent.parent.parent.name
+        session_id = f"antigravity:{conv_id}"
+        owners_seen, local_resps = set(), []
+        info = {"tools": Counter(), "reads": Counter(), "first": None, "last": None}
+        with open(path, encoding="utf-8", errors="replace") as f:
+            for line in f:
+                if not line.strip():
+                    continue
+                try:
+                    rec = json.loads(line)
+                except (ValueError, RecursionError):
+                    notes["broken_lines"] += 1
+                    continue
+                if not isinstance(rec, dict):
+                    continue
+                ts = rec.get("created_at")
+                if isinstance(ts, str) and re.match(r"\d{4}-\d\d-\d\d", ts):
+                    info["first"] = min(filter(None, (info["first"], ts)))
+                    info["last"] = max(filter(None, (info["last"], ts)))
+                if rec.get("type") != "PLANNER_RESPONSE":
+                    continue
+                for tc in rec.get("tool_calls") or []:
+                    if not isinstance(tc, dict):
+                        continue
+                    tname = str(tc.get("name", "unknown"))
+                    info["tools"][tname] += 1
+                    args = tc.get("args") if isinstance(tc.get("args"), dict) else {}
+                    fpath = _unquote_arg(args.get("Path") or args.get("path") or "")
+                    if fpath:
+                        if owner_of and os.path.isabs(fpath):
+                            ow = owner_of(os.path.dirname(fpath))
+                            if ow:
+                                owners_seen.add(ow)
+                        if tname in ("read_file", "view_file"):
+                            info["reads"][fpath] += 1
+                tokens = {
+                    "input": count(rec.get("input_tokens")),
+                    "cache_write_5m": 0,
+                    "cache_write_1h": 0,
+                    "cache_read": count(rec.get("cache_read_tokens")),
+                    "output": count(rec.get("output_tokens")),
+                }
+                if any(tokens.values()):
+                    model = rec.get("model")
+                    local_resps.append({
+                        "session": session_id,
+                        "model": model if isinstance(model, str) and model else "(모델 표시 없음)",
+                        "tokens": tokens, "unknown_ttl": 0, "fast": False, "geo_us": False,
+                    })
+        owner = "ours" if not owner_of else ("ours" if "ours" in owners_seen else ("other" if "other" in owners_seen else None))
+        if owner == "ours":
+            if local_resps:
+                sessions[session_id] = info
+                responses.extend(local_resps)
+        else:
+            key = "other_project" if owner == "other" else "unclear_project"
+            notes[f"{key}_responses"] += len(local_resps)
+            notes[f"{key}_tokens"] += sum(sum(r["tokens"].values()) for r in local_resps)
+    return responses, sessions, notes
+
+
+def analyze_records(responses, sessions, notes, pricing, label, today):
     by_session, by_model = {}, {}
     for r in responses:
         by_session.setdefault(r["session"], []).append(r)
@@ -359,6 +505,11 @@ def analyze(files, pricing, label, today, owner_of=None):
     }
 
 
+def analyze(files, pricing, label, today, owner_of=None):
+    responses, sessions, notes = read_sessions(files, owner_of)
+    return analyze_records(responses, sessions, notes, pricing, label, today)
+
+
 # ---------- 쓰기 ----------
 
 def prepare_out_dir(out_dir):
@@ -376,31 +527,62 @@ def write_private(path, text):
 
 
 def main():
-    ap = argparse.ArgumentParser(description="Claude Code 세션 기록에서 토큰과 API 정가 환산액을 집계한다.")
+    ap = argparse.ArgumentParser(description="Claude Code · Codex · Antigravity 세션 기록에서 토큰과 API 정가 환산액을 집계한다.")
     ap.add_argument("--repo", help="프로젝트 경로(기본: 현재 폴더). 이 프로젝트의 cwd로 적힌 기록만 센다")
-    ap.add_argument("--sessions-dir", help="기록 폴더를 직접 지정. --repo 없이 쓰면 프로젝트를 가르지 않는다")
+    ap.add_argument("--source", choices=("claude", "codex", "antigravity", "all"), default="claude",
+                    help="읽을 에이전트 기록 출처(기본: claude)")
+    ap.add_argument("--sessions-dir", help="Claude 기록 폴더를 직접 지정. --repo 없이 쓰면 프로젝트를 가르지 않는다")
+    ap.add_argument("--codex-sessions-dir", help="Codex 세션 폴더(기본: ~/.codex/sessions)")
+    ap.add_argument("--antigravity-brain-dir", help="Antigravity brain 폴더(기본: ~/.gemini/antigravity-cli/brain)")
     ap.add_argument("--out-dir", default="./token-report", help="결과 폴더(기본: ./token-report)")
     ap.add_argument("--label", help="보고서 제목에 쓸 이름(기본: 프로젝트 폴더 이름)")
     args = ap.parse_args()
-    repo = args.repo or (None if args.sessions_dir else ".")
+    has_explicit_dir = bool(args.sessions_dir or args.codex_sessions_dir or args.antigravity_brain_dir)
+    repo = args.repo or (None if has_explicit_dir else ".")
 
     try:
         pricing = load_pricing()
     except (OSError, ValueError, KeyError) as e:
         raise SystemExit(f"[error] 가격표를 읽지 못했다({PRICING_FILE.name}): {e}")
 
-    if args.sessions_dir:
-        sessions_dir = Path(args.sessions_dir).expanduser()
-    else:
-        sessions_dir = find_sessions_dir(repo, Path("~/.claude/projects").expanduser())
-    if not sessions_dir or not sessions_dir.is_dir():
-        print("[error] 분석할 세션 기록 폴더가 없다. 이 경로에서 Claude Code를 쓴 적이 없거나 기록이 지워졌다.", file=sys.stderr)
+    sources = ("claude", "codex", "antigravity") if args.source == "all" else (args.source,)
+    owner_of = owner_finder(repo) if repo else None
+    all_responses, all_sessions, all_notes = [], {}, Counter()
+    found_any_dir = False
+
+    if "claude" in sources:
+        sessions_dir = (Path(args.sessions_dir).expanduser() if args.sessions_dir
+                        else find_sessions_dir(repo, Path("~/.claude/projects").expanduser()))
+        if sessions_dir and sessions_dir.is_dir():
+            found_any_dir = True
+            r, s, n = read_sessions(session_files(sessions_dir), owner_of)
+            all_responses.extend(r)
+            all_sessions.update(s)
+            all_notes.update(n)
+    if "codex" in sources:
+        codex_dir = Path(args.codex_sessions_dir or os.path.join(os.environ.get("CODEX_HOME") or "~/.codex", "sessions")).expanduser()
+        if codex_dir.is_dir():
+            found_any_dir = True
+            r, s, n = read_codex_sessions(codex_dir, owner_of)
+            all_responses.extend(r)
+            all_sessions.update(s)
+            all_notes.update(n)
+    if "antigravity" in sources:
+        agy_dir = Path(args.antigravity_brain_dir or "~/.gemini/antigravity-cli/brain").expanduser()
+        if agy_dir.is_dir():
+            found_any_dir = True
+            r, s, n = read_antigravity_sessions(agy_dir, owner_of)
+            all_responses.extend(r)
+            all_sessions.update(s)
+            all_notes.update(n)
+
+    if not found_any_dir:
+        print("[error] 분석할 세션 기록 폴더가 없다. 이 경로에서 해당 에이전트를 쓴 적이 없거나 기록이 지워졌다.", file=sys.stderr)
         sys.exit(2)
 
-    label = args.label or (Path(os.path.abspath(repo)).name if repo else "Claude Code 세션")
+    label = args.label or (Path(os.path.abspath(repo)).name if repo else "에이전트 세션")
     today = datetime.date.today()
-    owner_of = owner_finder(repo) if repo else None
-    result = analyze(session_files(sessions_dir), pricing, label, today, owner_of)
+    result = analyze_records(all_responses, all_sessions, all_notes, pricing, label, today)
     n = result["notes"]
     for key, why in (("other_project", "기록 폴더 이름이 같은 다른 프로젝트의"), ("unclear_project", "cwd로 어느 프로젝트인지 알 수 없는")):
         if n[f"{key}_responses"]:

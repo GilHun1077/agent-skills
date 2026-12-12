@@ -397,6 +397,54 @@ class Output(Case):
     def test_같은_기록은_같은_결과(self):
         self.assertEqual(self.run_after_write(), self.run_analysis())
 
+    def test_codex와_antigravity_세션도_토큰과_캐시를_집계하고_미지_가격은_추정하지_않는다(self):
+        repo = self.tmp / "my-proj"
+        repo.mkdir()
+        codex_dir = self.tmp / "codex-sessions" / "2026" / "12" / "12"
+        codex_dir.mkdir(parents=True)
+        (codex_dir / "rollout-2026-12-12T00-00-00-abc.jsonl").write_text("\n".join([
+            json.dumps({"timestamp": "2026-12-12T01:00:00Z", "type": "session_meta", "payload": {"cwd": str(repo)}}),
+            json.dumps({"timestamp": "2026-12-12T01:00:01Z", "type": "turn_context", "payload": {"model": "codex-unknown-model"}}),
+            json.dumps({"timestamp": "2026-12-12T01:00:02Z", "type": "response_item", "payload": {"type": "function_call", "name": "exec_command"}}),
+            json.dumps({"timestamp": "2026-12-12T01:00:03Z", "type": "event_msg", "payload": {"type": "token_count", "info": {
+                "total_token_usage": {"input_tokens": 1000, "cached_input_tokens": 800, "output_tokens": 50},
+                "last_token_usage": {"input_tokens": 1000, "cached_input_tokens": 800, "output_tokens": 50},
+            }}}),
+            # 중복 token_count 스냅샷은 한 번만 센다
+            json.dumps({"timestamp": "2026-12-12T01:00:04Z", "type": "event_msg", "payload": {"type": "token_count", "info": {
+                "total_token_usage": {"input_tokens": 1000, "cached_input_tokens": 800, "output_tokens": 50},
+                "last_token_usage": {"input_tokens": 1000, "cached_input_tokens": 800, "output_tokens": 50},
+            }}}),
+        ]) + "\n", encoding="utf-8")
+
+        agy_dir = self.tmp / "agy-brain" / "conv-1" / ".system_generated" / "logs"
+        agy_dir.mkdir(parents=True)
+        (agy_dir / "transcript.jsonl").write_text("\n".join([
+            json.dumps({"type": "PLANNER_RESPONSE", "created_at": "2026-12-12T02:00:00Z", "model": "gemini-unknown-model",
+                        "input_tokens": 500, "cache_read_tokens": 1500, "output_tokens": 100,
+                        "tool_calls": [{"name": "read_file", "args": {"Path": json.dumps(str(repo / "app.py"))}},
+                                       {"name": "read_file", "args": {"Path": json.dumps(str(repo / "app.py"))}}]}),
+        ]) + "\n", encoding="utf-8")
+
+        out = self.tmp / "out-multi"
+        r = subprocess.run([
+            sys.executable, "-I", str(SKILL / "scripts" / "analyze_sessions.py"),
+            "--repo", str(repo), "--source", "all",
+            "--sessions-dir", str(self.logs),
+            "--codex-sessions-dir", str(self.tmp / "codex-sessions"),
+            "--antigravity-brain-dir", str(self.tmp / "agy-brain"),
+            "--out-dir", str(out),
+        ], capture_output=True, text=True, check=True)
+        data = json.loads((out / "token-analysis.json").read_text(encoding="utf-8"))
+        self.assertEqual(data["totals"]["sessions"], 2)
+        self.assertEqual(data["totals"]["input"], 700)       # codex (1000-800) + agy 500
+        self.assertEqual(data["totals"]["cache_read"], 2300)  # codex 800 + agy 1500
+        self.assertEqual(data["totals"]["output"], 150)
+        self.assertEqual(data["totals"]["redundant_reads"], 1)
+        self.assertEqual(data["notes"]["duplicate_lines"], 1)
+        self.assertIsNone(data["totals"]["cost_usd"])         # 가격을 모르는 모델은 금액을 추정하지 않는다
+        self.assertIn("[ok]", r.stdout)
+
     def run_after_write(self, *more):
         self.write("s1.jsonl", line("a", "a", inp=1000, out=200, cr=9000), *more)
         self.write("s2.jsonl", line("b", "b", "claude-sonnet-5-5", inp=10, out=20))

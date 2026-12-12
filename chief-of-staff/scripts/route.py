@@ -44,14 +44,17 @@ MEM_MIN_FREE = 30  # 빈 메모리가 이보다 낮으면 새 작업자를 띄�
 KINDS, LEVELS = ("ship", "run", "scout"), ("high", "mid", "low")
 BASE = {  # level → provider → kind → (별칭 또는 routing.json 모델 칸, effort)
     "high": {"claude": {k: ("opus", "high") for k in KINDS},
-             "codex": {k: ("codex_model", "high") for k in KINDS}},
+             "codex": {k: ("codex_model", "high") for k in KINDS},
+             "antigravity": {k: ("antigravity_model", "high") for k in KINDS}},
     "mid": {"claude": {"ship": ("opus", "high"), "run": ("opus", "medium"), "scout": ("opus", "medium")},
-            "codex": {k: ("codex_model", "high") for k in KINDS}},
+            "codex": {k: ("codex_model", "high") for k in KINDS},
+            "antigravity": {k: ("antigravity_model", "high") for k in KINDS}},
     "low": {"claude": {k: ("sonnet", "medium") for k in KINDS},
-            "codex": {k: ("codex_model", "medium") for k in KINDS}},
+            "codex": {k: ("codex_model", "medium") for k in KINDS},
+            "antigravity": {k: ("antigravity_model", "medium") for k in KINDS}},
 }
 WORD = {"out": "닿음", "tight": "빠듯", "ok": "보통", "spare": "남음", "unknown": "모름"}
-NAME = {"claude": "Claude 주간", "fable": "Fable 주간", "codex": "Codex 주간"}
+NAME = {"claude": "Claude 주간", "fable": "Fable 주간", "codex": "Codex 주간", "antigravity": "Antigravity 주간"}
 
 
 class BadUsage(ValueError):
@@ -120,9 +123,10 @@ def pace(pool):
 
 def routing_config(config):
     """모든 설정 칸을 먼저 검사한다. 후보 삭제나 오타를 조용히 무시하지 않는다."""
-    if not isinstance(config, dict) or set(config) - {"codex_model", "codex_review_model", "levels"}:
+    allowed_keys = {"codex_model", "codex_review_model", "antigravity_model", "antigravity_review_model", "levels"}
+    if not isinstance(config, dict) or set(config) - allowed_keys:
         raise BadUsage("routing.json의 칸이 틀림")
-    for key in ("codex_model", "codex_review_model"):
+    for key in ("codex_model", "codex_review_model", "antigravity_model", "antigravity_review_model"):
         value = config.get(key)
         if value is not None and (not isinstance(value, str) or not value.strip()):
             raise BadUsage("routing.json의 모델 이름이 글자가 아님")
@@ -130,11 +134,15 @@ def routing_config(config):
     if not isinstance(levels, dict) or set(levels) - set(LEVELS):
         raise BadUsage("routing.json의 levels가 틀림")
     for level, providers in levels.items():
-        if not isinstance(providers, dict) or set(providers) - {"claude", "codex"}:
+        if not isinstance(providers, dict) or set(providers) - {"claude", "codex", "antigravity"}:
             raise BadUsage(f"routing.json의 levels.{level}이 틀림")
         for provider, cell in providers.items():
             model_field = "model" if provider == "claude" else "model_key"
-            choices = ("fable", "opus", "sonnet") if provider == "claude" else ("codex_model", "codex_review_model")
+            choices = (
+                ("fable", "opus", "sonnet") if provider == "claude"
+                else ("codex_model", "codex_review_model") if provider == "codex"
+                else ("antigravity_model", "antigravity_review_model")
+            )
             if (not isinstance(cell, dict) or set(cell) - {model_field, "effort"}
                     or (model_field in cell and cell[model_field] not in choices)
                     or ("effort" in cell and cell["effort"] not in ("medium", "high"))):
@@ -166,15 +174,19 @@ def decide(kind, level, usage, other_eyes=False, urgent=False, without=(), elaps
     cli = usage.get("cli", {})  # 없는 것과 null은 다르다. 적었으면 형이 맞아야 한다
     if not isinstance(cli, dict):
         raise BadUsage("cli가 객체가 아님")
-    for k in ("claude", "codex"):
+    for k in ("claude", "codex", "antigravity"):
         if k in cli and not isinstance(cli[k], bool):
             raise BadUsage(f"cli.{k}가 true·false가 아님")
-    claude_cli, codex_cli = cli.get("claude"), cli.get("codex")
+    claude_cli, codex_cli, agy_cli = cli.get("claude"), cli.get("codex"), cli.get("antigravity")
+    agy_enabled = agy_cli is True or usage.get("antigravity") is not None or built_by == "antigravity"
+    active_names = [k for k in NAME if k != "antigravity" or agy_enabled]
     state, detail = {}, {}
-    for k in NAME:
+    for k in active_names:
         state[k], detail[k] = pace(pools[k])
-    # Claude는 CLI가 없어도 호스트의 subagent로 띄울 수 있다. Codex는 CLI가 없으면 못 띄운다.
+    # Claude는 CLI가 없어도 호스트의 subagent로 띄울 수 있다. Codex·Antigravity는 CLI가 없으면 못 띄운다.
     have = {"claude": "claude" not in without, "codex": "codex" not in without and codex_cli is not False}
+    if agy_enabled:
+        have["antigravity"] = "antigravity" not in without and agy_cli is not False
     usable = {p: have[p] and state[p] != "out" for p in have}
     why, candidates = [], {}
     for provider in have:
@@ -193,9 +205,15 @@ def decide(kind, level, usage, other_eyes=False, urgent=False, without=(), elaps
                 model = "opus" if model != "opus" else ("fable" if state["fable"] not in ("out", "tight") else "sonnet")
                 effort = "high"
                 why.append(f"{not_model}이 만든 것을 보는 일이라 {model} high로 바꾼다")
-        else:
+        elif provider == "codex":
             if other_eyes:
                 model, effort = "codex_review_model", "high"
+            elif state[provider] == "unknown":
+                effort = "medium"
+            model = config.get(model)
+        else:
+            if other_eyes:
+                model, effort = "antigravity_review_model", "high"
             elif state[provider] == "unknown":
                 effort = "medium"
             model = config.get(model)
@@ -229,22 +247,24 @@ def decide(kind, level, usage, other_eyes=False, urgent=False, without=(), elaps
         return result
 
     if other_eyes:
-        target = "codex" if built_by == "claude" else "claude"
-        if not usable[target]:
+        other_targets = [p for p in have if p != built_by]
+        usable_others = [p for p in other_targets if usable[p]]
+        if not usable_others:
             alternative = ("--other-eyes 대신 --not-model <만든 모델>로 다시 돌린다" if built_by == "claude" else
-                           "routing.json의 codex_review_model을 구현 모델과 다르게 정해 별도 scout로 배정한다")
-            why.append(f"다른 눈이 필요하지만 {no(target)}. 같은 공급자로 보내면 독립 리뷰가 아니다. "
+                           f"routing.json의 {built_by}_review_model을 구현 모델과 다르게 정해 별도 scout로 배정한다")
+            why.append(f"다른 눈이 필요하지만 {' · '.join(no(t) for t in other_targets)}. 같은 공급자로 보내면 독립 리뷰가 아니다. "
                        f"다른 모델로 볼지 사용자에게 묻고, 그러기로 하면 {alternative}")
             return out(None, ask_reset=False)
+        target = max(usable_others, key=lambda p: headroom(state[p], pools[p]))
         why.append(f"{built_by}가 만든 것을 다른 공급자인 {target}로 보낸다")
         provider, role = target, "review"
     else:
         allowed = [p for p in have if usable[p]]
         if not allowed:
-            why.extend([no("claude"), no("codex") + ". 초기화를 기다리거나 사용자에게 묻는다"])
+            why.extend([no(p) for p in list(have)[:-1]] + [no(list(have)[-1]) + ". 초기화를 기다리거나 사용자에게 묻는다"])
             return out(None)
         provider = max(allowed, key=lambda p: headroom(state[p], pools[p]))
-        role = "build" if provider == "codex" else None
+        role = "build" if provider in ("codex", "antigravity") else None
         why.append(" · ".join(f"{NAME[p]} {WORD[state[p]]}({detail[p]})" for p in have))
         why.append(f"주간 여유(상태·초기화 예상 잔량·현재 잔량·초기화 시간)를 비교해 {provider}로 보낸다. 완전 동률이면 Claude")
         for p in have:
@@ -274,6 +294,10 @@ def launch(result, kind, out_dir):
     """herdr agent start의 `--` 뒤에 붙일 인자 목록. Codex가 상태 폴더에서 쓸 수 있는 곳은 결과 폴더뿐이다."""
     if result["provider"] == "claude":
         return ["--model", result["model"], "--effort", result["effort"]]
+    if result["provider"] == "antigravity":
+        args = (["--model", result["model"]] if result["model"] else []) + ["--effort", result["effort"]]
+        args += ["--mode", "plan" if kind == "scout" else "accept-edits"]
+        return args + (["--add-dir", out_dir] if out_dir else [])
     if result["provider"] != "codex":
         return []
     args = (["-m", result["model"]] if result["model"] else []) + [
@@ -291,7 +315,9 @@ def render(result, args, preview):
     lines.append("사용량: " + result["usage_source"])
     candidates = result["candidates"]
     labels = []
-    for provider, label in (("claude", "Claude"), ("codex", "GPT")):
+    for provider, label in (("claude", "Claude"), ("codex", "GPT"), ("antigravity", "Antigravity")):
+        if provider not in candidates:
+            continue
         c = candidates[provider]
         labels.append(f"{label} {c['model'] or '설정의 기본 모델'} {c['effort']}" + (" (사용 불가)" if not c["available"] else ""))
     lines.append("후보: " + " · ".join(labels) + " → " + (result["provider"] or "없음"))
@@ -311,7 +337,7 @@ def render(result, args, preview):
     if result.get("review"):
         review = result["review"]
         builder = result["provider"]
-        target = "codex" if builder == "claude" else "claude"
+        target = review["provider"] or next(p for p in review["candidates"] if p != builder)
         candidate = review["candidates"][target]
         model = candidate["model"] or "설정의 기본 모델"
         line = (f"리뷰 작업을 함께 만든다: {review['task']} · scout --level high --other-eyes --built-by {builder}"
@@ -321,7 +347,7 @@ def render(result, args, preview):
         else:
             line += " · 구현 결과를 받은 뒤 사용량을 다시 읽고 별도 scout로 띄운다"
         lines.append(line)
-    lines.append("한도: " + " · ".join(f"{NAME[k]} {WORD[result['state'][k]]}" for k in NAME))
+    lines.append("한도: " + " · ".join(f"{NAME[k]} {WORD[result['state'][k]]}" for k in NAME if k in result["state"]))
     yes = {True: "예. ", False: "아니오. ", None: ""}[result["spawn"]]
     lines.append(f"띄워도 되나: {yes}{result['spawn_why']}")
     if result["reset"]:
@@ -418,10 +444,10 @@ def main(argv=None):
     parser.add_argument("--kind", required=True, choices=KINDS)
     parser.add_argument("--level", required=True, choices=LEVELS)
     parser.add_argument("--other-eyes", action="store_true")
-    parser.add_argument("--built-by", choices=["claude", "codex"], default="claude", help="--other-eyes 리뷰의 원 작성 공급자")
+    parser.add_argument("--built-by", choices=["claude", "codex", "antigravity"], default="claude", help="--other-eyes 리뷰의 원 작성 공급자")
     parser.add_argument("--urgent", action="store_true")
     parser.add_argument("--usage")
-    parser.add_argument("--without", action="append", default=[], choices=["claude", "codex"])
+    parser.add_argument("--without", action="append", default=[], choices=["claude", "codex", "antigravity"])
     parser.add_argument("--task", help="작업 id")
     parser.add_argument("--workspace", help="작업자를 띄울 작업 공간")
     parser.add_argument("--not-model", choices=["fable", "opus", "sonnet"], help="고르지 않을 Claude 별칭")

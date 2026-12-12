@@ -195,6 +195,22 @@ class Sessions(Temp):
         self.stub("lsof", "p501\nfcwd\nn/w/app\n")
         self.assertEqual(self.verdicts(), {A: "KEEP", B: "ASK"})
 
+    def test_codex_and_agy_processes_keep_their_working_dirs(self):
+        self.session("-w-codex-app", A)
+        self.session("-w-agy-app", B)
+        self.session("-w-other", C)
+        self.stub("ps", "  502 /opt/homebrew/bin/codex exec\n  503 agy --sandbox\n  504 /usr/bin/strategy-tool\n")
+        lsof_path = os.path.join(self.bin.name, "lsof")
+        with open(lsof_path, "w", encoding="utf-8") as f:
+            f.write('#!/bin/sh\nfor a in "$@"; do case "$a" in *504*) echo "p504\nfcwd\nn/w/other";; esac; done\necho "p502\nfcwd\nn/w/codex-app\np503\nfcwd\nn/w/agy-app"\n')
+        os.chmod(lsof_path, 0o755)
+        self.assertEqual(self.verdicts(), {A: "KEEP", B: "KEEP", C: "ASK"})
+
+    def test_skill_protects_three_agent_homes(self):
+        skill = read("SKILL.md")
+        for home_glob in ("~/.claude/**", "~/.codex/**", "~/.gemini/antigravity-cli/**", "~/.agents/**"):
+            self.assertIn(home_glob, skill)
+
     def test_id_in_arguments_keeps_that_id_and_the_whole_folder(self):
         # /clear나 fork 뒤에는 인자의 id와 실제 세션 id가 다르다
         self.session("-w-app", A)

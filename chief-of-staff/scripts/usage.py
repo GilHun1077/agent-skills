@@ -41,6 +41,46 @@ BAR = re.compile(r"Current week \(([^)\n]+)\)\s*\n[^\n]*?(?<![\d.\-])(\d{1,3}(?:
 RESETS = re.compile(r"(?:([A-Za-z]{3})[a-z]* (\d{1,2}) at )?(\d{1,2})(?::(\d{2}))?\s*([ap]m)(?:\s*\(([^)]+)\))?", re.I)
 
 
+AGY_ROW = re.compile(r"^([^\t\n]+)\t(Weekly|Five Hour)\s+Limit\s+Remaining\t(\d{1,3}(?:\.\d+)?)%(?:\t([^\n]*))?$", re.M)
+
+
+def parse_antigravity_usage(text, now):
+    """`agy usage` 출력 → (weekly_pool | None, five_hour_pool | None). Remaining%를 used%로 바꾼다."""
+    weekly = five = None
+    for family, window, rem_str, reset_str in AGY_ROW.findall(text or ""):
+        if "gemini" not in family.lower():
+            continue
+        rem = float(rem_str)
+        if not 0 <= rem <= 100:
+            continue
+        used = round(100.0 - rem, 2)
+        left = iso_hours(reset_str.strip(), now) if (reset_str or "").strip() else None
+        if left is not None and left <= 0:
+            continue
+        win_h = WEEK_H if window.lower() == "weekly" else 5
+        item = {"used": used, "reset_h": left, "window_h": win_h, "age_h": 0.0, "from": "agy usage"}
+        if win_h == WEEK_H:
+            weekly = item
+        else:
+            five = item
+    return weekly, five
+
+
+def antigravity_live(now, limit=20):
+    """`agy usage` 실행 → (weekly | None, five_hour | None, 까닭 | None)."""
+    agy_bin = os.environ.get("AGY_BIN") or "agy"
+    if not shutil.which(agy_bin):
+        return None, None, "antigravity-cli-missing"
+    try:
+        proc = subprocess.run([agy_bin, "usage"], capture_output=True, text=True, timeout=limit, stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.SubprocessError):
+        return None, None, "antigravity-refresh-failed"
+    if proc.returncode != 0:
+        return None, None, "antigravity-refresh-failed"
+    weekly, five = parse_antigravity_usage(proc.stdout, now)
+    return weekly, five, None if weekly else "antigravity-no-weekly"
+
+
 def span_hours(text):
     """'3d5h'·'3h20m'·'45m' → 시간."""
     parts = re.fullmatch(r"(?:(\d+)d)?(?:(\d+)h)?(?:(\d+)m)?", (text or "").strip())
@@ -413,7 +453,9 @@ WHY = {"claude-cache-missing": "Claude Code 사용량 캐시 없음", "claude-ca
        "claude-cache-window-reset-since-fetch": "캐시를 받은 뒤 주간 창이 새로 열림", "claude-cache-no-weekly": "캐시에 주간 값 없음",
        "claude-weekly-not-on-screen": "화면에 없음", "codex-no-sessions": "Codex 세션 기록 없음",
        "codex-no-weekly-limit": "기록에 주간 한도 없음", "codex-window-reset-since-last-seen": "마지막 기록 뒤 주간 창이 새로 열림",
-       "codex-scan-limit": "기록을 다 못 읽음", "codex-refresh-failed": "app-server에서 못 받음"}
+       "codex-scan-limit": "기록을 다 못 읽음", "codex-refresh-failed": "app-server에서 못 받음",
+       "antigravity-cli-missing": "agy CLI 없음", "antigravity-refresh-failed": "agy usage 실행 실패",
+       "antigravity-no-weekly": "agy usage에 주간 한도 없음"}
 
 
 def span(hours):
@@ -452,6 +494,8 @@ def line(data):
         fable_text += (f", {ago(fable['age_h'])} 값" if fable.get("age_h") is not None else "") + ")"
     parts.append(weekly("Claude", data.get("claude"), "claude-", fable_text))
     parts.append(weekly("Codex", data.get("codex"), "codex-"))
+    if data.get("antigravity") is not None:
+        parts.append(weekly("Antigravity", data.get("antigravity"), "antigravity-"))
     held = data["resets"]["claude"]
     if held["holds"] is None:
         claude = "모름(사용자가 Settings > Usage에서 확인)"
@@ -486,6 +530,7 @@ def main(argv=None):
     source.add_argument("--herdr-agent", help="화면을 읽을 Claude 세션 이름")
     source.add_argument("--claude-screen", help="Claude 화면 글 파일(`-`는 표준 입력)")
     parser.add_argument("--codex-home", default=os.environ.get("CODEX_HOME") or "~/.codex")
+    parser.add_argument("--antigravity-usage", help="저장해 둔 `agy usage` 출력 파일")
     parser.add_argument("--now", help="시험용 현재 시각(ISO 8601)")
     parser.add_argument("--claude-json", default=str(Path(os.environ.get("CLAUDE_CONFIG_DIR") or "~", ".claude.json")),
                         help="Claude Code 설정 파일(받아 둔 사용량을 읽는다)")
@@ -538,14 +583,31 @@ def main(argv=None):
             notes.append(failed)
     if why:
         notes.append(why)
+    agy_weekly = agy_five = None
+    if args.antigravity_usage:
+        try:
+            agy_text = Path(args.antigravity_usage).read_text("utf-8")
+            agy_weekly, agy_five = parse_antigravity_usage(agy_text, now)
+            if agy_weekly is None:
+                notes.append("antigravity-no-weekly")
+        except (OSError, ValueError):
+            notes.append("antigravity-refresh-failed")
+    elif args.refresh is not None and shutil.which(os.environ.get("AGY_BIN") or "agy"):
+        agy_weekly, agy_five, agy_why = antigravity_live(now)
+        if agy_why:
+            notes.append(agy_why)
+    agy_cli = shutil.which(os.environ.get("AGY_BIN") or "agy") is not None
     data = {
         "at": now.isoformat(timespec="seconds"),
-        "cli": {"claude": shutil.which("claude") is not None, "codex": shutil.which("codex") is not None},
+        "cli": {"claude": shutil.which("claude") is not None, "codex": shutil.which("codex") is not None, "antigravity": agy_cli},
         "claude": claude, "claude_5h": local["five_hour"], "fable": fable, "codex": codex,
         "resets": {"claude": claude_resets(config, now), "codex": codex_resets},
         "mem_free_pct": mem_free_pct(),
         "notes": notes,
     }
+    if agy_weekly is not None or agy_five is not None or args.antigravity_usage:
+        data["antigravity"] = agy_weekly
+        data["antigravity_5h"] = agy_five
     print(line(data) if args.line else json.dumps(data, ensure_ascii=False))
     return 0
 

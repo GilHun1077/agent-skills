@@ -1,10 +1,10 @@
 ---
 name: improve-token-efficiency
-description: 한 프로젝트의 Claude Code 세션 기록을 모아 토큰, API 정가 환산 금액, 캐시 적중률, 어림 점수를 세고 HTML 보고서를 만든다. 가격을 모르는 모델은 금액을 짐작하지 않는다. '토큰 효율 분석', '세션 비용 분석', '이 프로젝트에서 얼마나 썼어', '토큰 줄이고 싶어', 'token efficiency report', 'how much did I spend on Claude'.
+description: 한 프로젝트의 Claude Code · Codex · Antigravity 세션 기록을 모아 토큰, API 정가 환산 금액, 캐시 적중률, 어림 점수를 세고 HTML 보고서를 만든다. 가격을 모르는 모델은 금액을 짐작하지 않는다. '토큰 효율 분석', '세션 비용 분석', '이 프로젝트에서 얼마나 썼어', '토큰 줄이고 싶어', 'token efficiency report'.
 license: MIT
-compatibility: Claude Code 기록이 있는 macOS·Linux, Python 3.11+. 네트워크는 쓰지 않는다(가격표 갱신 때만 필요).
+compatibility: Claude Code · Codex · Antigravity 세션 기록이 있는 macOS·Linux, Python 3.11+. 네트워크는 쓰지 않는다(가격표 갱신 때만 필요).
 metadata:
-  version: "2.0.0"
+  version: "2.1.0"
 ---
 
 # Improve Token Efficiency
@@ -31,9 +31,9 @@ metadata:
    - 완료 기준: 두 경로를 한 줄로 알렸다.
 2. **집계한다.**
    ```bash
-   python3 -I <스킬>/scripts/analyze_sessions.py --repo . --out-dir ./token-report
+   python3 -I <스킬>/scripts/analyze_sessions.py --repo . --source all --out-dir ./token-report
    ```
-   기록 폴더를 자동으로 찾지 못하면 `--repo`는 그대로 두고 `--sessions-dir <폴더>`를 더한다. 제목은 `--label <이름>`으로 바꾼다.
+   기본 `--source`는 `claude`다. Codex(`~/.codex/sessions`)·Antigravity(`~/.gemini/antigravity-cli/brain`)까지 함께 보려면 `--source all`(또는 `codex`·`antigravity`)을 준다. 기록 폴더를 자동으로 찾지 못하면 `--repo`는 그대로 두고 `--sessions-dir <폴더>`를 더한다. 제목은 `--label <이름>`으로 바꾼다.
    - 완료 기준: `[ok]`가 나오고 `token-analysis.json`이 생겼다. 종료 코드 2면 "셀 기록이 없다"고 알리고 끝낸다.
    - **`[ok]`가 없으면 다음 단계로 가지 않는다.**
 3. **경고를 처리한다.** `[warn]`이 있으면:

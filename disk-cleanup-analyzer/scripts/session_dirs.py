@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Claude Code 세션 작업 폴더를 나열하고 KEEP / REVIEW / ASK로 판정한다. macOS 전용. 읽기만 한다(삭제 코드 없음).
+"""AI 코딩 에이전트(Claude Code · Codex · Antigravity) 열린 세션 기준을 반영해 세션 작업 폴더를 KEEP / REVIEW / ASK로 판정한다. macOS 전용. 읽기만 한다(삭제 코드 없음).
 
 대상: /private/tmp/claude-<uid>/<프로젝트>/<세션 id>/
 
@@ -8,7 +8,7 @@
   ASK     오래 쉬었고 원본으로 보이는 파일도 없다. "지워도 됨"이 아니라 "폴더별로 물어볼 수 있음"이다.
 
 열어 둔 채 쉬는 세션은 파일을 잡지 않고 프로세스 인자에 id도 없을 수 있다. 그래서 세 가지를 함께 본다.
-  1) claude가 들어간 프로세스의 작업 디렉터리와 인자 속 세션 id. 그 디렉터리의 세션은 모두 열린 것으로 본다.
+  1) claude·codex·agy 프로세스의 작업 디렉터리와 인자 속 세션 id. 그 디렉터리의 세션은 모두 열린 것으로 본다.
   2) herdr가 깔려 있으면 패널의 디렉터리(선택).
   3) 대화 기록(~/.claude/projects)과 폴더, 그 안 파일의 마지막 수정 시각.
 ps·lsof·herdr가 실패해 확인하지 못하면 전부 KEEP으로 둔다.
@@ -27,6 +27,7 @@ import sys
 import time
 
 UUID = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+AGENT_PROC = re.compile(r"(?:^|[/\s])(?:claude|codex|agy)(?:$|\s)", re.IGNORECASE)
 CACHE_DIRS = {"node_modules", ".venv", "venv", "__pycache__", ".cache"}   # 이 안의 파일도 세되 목록 뒤에 둔다
 # 이것과 빈 파일만 원본 후보에서 뺀다: 파이썬 바이트코드, Finder 파일.
 # 이름만 보고 빼지 않는다(.log·.out·tasks/*.output도 하나뿐인 측정 결과일 수 있다).
@@ -74,7 +75,7 @@ def from_processes():
     ids, pids = set(), []
     for line in out.splitlines():
         pid, _, cmd = line.strip().partition(" ")
-        if pid.isdigit() and "claude" in cmd.lower():
+        if pid.isdigit() and ("claude" in cmd.lower() or AGENT_PROC.search(cmd)):
             ids.update(re.findall(UUID, cmd))
             pids.append(int(pid))
     cwd_of, pid = {}, None
@@ -87,7 +88,7 @@ def from_processes():
             elif line[:1] == "n":
                 cwd_of[pid] = unescape(line[1:])
     lost = [p for p in pids if p not in cwd_of and p != os.getpid() and alive(p)]
-    return ids, set(cwd_of.values()), [f"claude 프로세스 {len(lost)}개의 작업 디렉터리를 모름"] if lost else []
+    return ids, set(cwd_of.values()), [f"에이전트(claude·codex·agy) 프로세스 {len(lost)}개의 작업 디렉터리를 모름"] if lost else []
 
 
 def from_herdr():
@@ -188,7 +189,7 @@ def main(argv):
         rows.append((verdict, size, last, title(logs[0]) if logs else "", why, src, d))
 
     print(f"# 세션 작업 폴더 ({root})\n")
-    print(f"열린 세션 기준: claude 프로세스 · {note} · 최근 {a.days:g}일")
+    print(f"열린 세션 기준: claude·codex·agy 프로세스 · {note} · 최근 {a.days:g}일")
     for u in unknown:
         print(f"**확인 실패 → 전부 KEEP**: {u}")
     if not rows:

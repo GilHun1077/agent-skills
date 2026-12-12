@@ -4,12 +4,12 @@ description: >-
   macOS 개발자 컴퓨터에서 용량을 차지하는 폴더·파일을 찾아 정리 계획을 만든다. AI 코딩 세션의 작업 폴더는 스크립트로 판정해 열린 세션의 파일을 지우지 않게 한다. "디스크 정리", "용량이 부족해", "맥북이 꽉 찼어", "뭐가 용량을 먹지", "free up disk space", "what's eating my disk"에 쓴다. 삭제는 항목별 승인 뒤에만 한다.
 compatibility: "macOS 전용. Python 3.9+(표준 라이브러리만), ps·lsof. herdr는 있으면 쓰고 없어도 된다."
 metadata:
-  version: "0.1.0"
+  version: "0.2.0"
 ---
 
 # 디스크 정리 분석
 
-**먼저 알 것**: macOS 전용이다. 스크립트 두 개는 읽기만 하고, 지우는 명령은 승인 뒤에 네가 직접 친다. 보고서의 크기는 실제로 늘어날 여유 공간과 다를 수 있다(APFS 복제·스냅샷, 겹치는 폴더). 세션 판정은 Claude Code의 작업 폴더만 본다. 다른 에이전트의 폴더는 판정하지 못하므로 후보에 넣지 않는다.
+**먼저 알 것**: macOS 전용이다. 스크립트 두 개는 읽기만 하고, 지우는 명령은 승인 뒤에 네가 직접 친다. 보고서의 크기는 실제로 늘어날 여유 공간과 다를 수 있다(APFS 복제·스냅샷, 겹치는 폴더). 세션 판정은 `/private/tmp/claude-<uid>` 작업 폴더를 대상으로 하며, 열린 Claude·Codex·Antigravity(`agy`) 프로세스와 herdr 패널의 작업 디렉터리를 함께 보호한다. 그 밖의 에이전트 데이터 폴더는 판정 대상이 아니므로 정리 후보에 넣지 않는다.
 
 아래 `S`는 이 스킬 폴더의 `scripts`다.
 
@@ -52,7 +52,7 @@ metadata:
 | ASK | 오래 쉬었고 남은 것이 바이트코드·`.DS_Store`·빈 파일뿐 | 폴더별로 묻기 |
 
 - 판정을 바꾸지 않는다. 표에 없는 폴더는 KEEP과 같게 다룬다. 기본 7일은 늘릴 수만 있다(`--days 14`).
-- 다음은 이름에 tmp·cache가 있어도 후보가 아니다: `~/.claude/**`(대화 기록·작업), `.claude/worktrees/`, `~/.codex/**`. 대화 기록이 크면 도구의 보관 기간 설정(Claude Code는 `cleanupPeriodDays`)만 알려 준다.
+- 다음은 이름에 tmp·cache가 있어도 후보가 아니다: `~/.claude/**`(대화 기록·작업), `.claude/worktrees/`, `~/.codex/**`, `~/.gemini/antigravity-cli/**`, `~/.agents/**`. 대화 기록이 크면 도구의 보관 기간 설정(Claude Code는 `cleanupPeriodDays`)만 알려 준다.
 - 스크립트는 세션 제목을 찾으려고 대화 기록을 읽고 제목만 출력한다. 보고서를 남과 나누기 전에 제목을 확인하게 한다.
 
 ## 근거

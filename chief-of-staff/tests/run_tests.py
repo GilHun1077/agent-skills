@@ -3377,5 +3377,49 @@ class DiskReliefDocs(unittest.TestCase):
             self.assertNotIn("/Users/", self.read(name), name)
 
 
+class AntigravityRouting(unittest.TestCase):
+    def test_parse_antigravity_usage_extracts_weekly_and_five_hour(self):
+        now = dt.datetime(2026, 12, 12, 7, 0, tzinfo=dt.timezone.utc)
+        sample = (
+            "Gemini Models\tWeekly Limit Remaining\t75%\t2026-12-16T07:00:00Z\n"
+            "Gemini Models\tFive Hour Limit Remaining\t82%\t2026-12-12T11:00:00Z\n"
+            "Claude and GPT models\tWeekly Limit Remaining\t100%\t\n"
+        )
+        weekly, five = usage.parse_antigravity_usage(sample, now)
+        self.assertEqual((weekly["used"], weekly["reset_h"], weekly["from"]), (25.0, 96.0, "agy usage"))
+        self.assertEqual((five["used"], five["reset_h"], five["window_h"]), (18.0, 4.0, 5))
+
+    def test_route_selects_antigravity_when_most_headroom_and_for_other_eyes(self):
+        snap = {
+            "cli": {"claude": True, "codex": True, "antigravity": True},
+            "claude": {"used": 90, "reset_h": 72, "window_h": 168},
+            "fable": None,
+            "codex": {"used": 88, "reset_h": 72, "window_h": 168},
+            "antigravity": {"used": 20, "reset_h": 72, "window_h": 168},
+            "mem_free_pct": 55,
+        }
+        res = route.decide("ship", "mid", snap)
+        self.assertEqual((res["provider"], res["effort"], res["spawn"]), ("antigravity", "high", True))
+        self.assertEqual(route.launch(res, "ship", "/tmp/out"), ["--effort", "high", "--mode", "accept-edits", "--add-dir", "/tmp/out"])
+        rev = route.decide("scout", "high", snap, other_eyes=True, built_by="claude")
+        self.assertEqual((rev["provider"], rev["role"], rev["effort"]), ("antigravity", "review", "high"))
+        self.assertEqual(route.launch(rev, "scout", "/tmp/out"), ["--effort", "high", "--mode", "plan", "--add-dir", "/tmp/out"])
+
+    def test_route_respects_without_antigravity_and_keeps_two_provider_default(self):
+        snap = {
+            "cli": {"claude": True, "codex": True},
+            "claude": {"used": 30, "reset_h": 72, "window_h": 168},
+            "fable": None,
+            "codex": {"used": 40, "reset_h": 72, "window_h": 168},
+            "mem_free_pct": 55,
+        }
+        res = route.decide("ship", "mid", snap)
+        self.assertNotIn("antigravity", res["candidates"])
+        snap3 = {**snap, "cli": {"claude": True, "codex": True, "antigravity": True},
+                 "antigravity": {"used": 5, "reset_h": 72, "window_h": 168}}
+        res_without = route.decide("ship", "mid", snap3, without=["antigravity"])
+        self.assertNotEqual(res_without["provider"], "antigravity")
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=1)
