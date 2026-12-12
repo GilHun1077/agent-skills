@@ -445,6 +445,62 @@ class ThreeAgentSupport(Base):
         self.assertEqual(r.categories["A"].evidence["agent_config_dirs"], [])
 
 
+class CentralDocCalibration(Base):
+    def test_central_decisions_and_rules_earn_tribal_store_points(self):
+        self.write("app/main.py")
+        self.write("docs/DECISIONS.md", "# Decisions\nUse stdlib only.\n")
+        self.write("docs/RULES.md", "# Rules\nNever skip tests.\n")
+        c = self.cats()["C"]
+        self.assertEqual(c.sub_scores["C_Q5_TribalStore"], 4)
+        self.assertTrue(c.evidence["tribal_store"])
+        self.assertEqual(c.evidence["central_docs"], ["docs/DECISIONS.md", "docs/RULES.md"])
+
+    def test_empty_central_doc_does_not_earn_tribal_store_points(self):
+        self.write("app/main.py")
+        self.write("docs/DECISIONS.md", "")
+        c = self.cats()["C"]
+        self.assertEqual(c.sub_scores["C_Q5_TribalStore"], 0)
+        self.assertEqual(c.evidence["central_docs"], [])
+
+    def test_nested_architecture_doc_and_mermaid_counted_while_archive_ignored(self):
+        self.write("app/main.py")
+        self.write("docs/archive-v0/02-architecture.md", "# Old\n```mermaid\ngraph TD\nA-->B\n```\n")
+        d_archive = self.cats()["D"]
+        self.assertFalse(d_archive.evidence["architecture_doc"])
+        self.assertFalse(d_archive.evidence["mermaid_diagrams"])
+        self.write("docs/replan/04-architecture.md", "# Arch\n```mermaid\ngraph LR\nA-->B\n```\n")
+        d_active = self.cats()["D"]
+        self.assertTrue(d_active.evidence["architecture_doc"])
+        self.assertEqual(d_active.evidence["architecture_docs"], ["docs/replan/04-architecture.md"])
+        self.assertTrue(d_active.evidence["mermaid_diagrams"])
+        self.assertEqual(d_active.score, 9)
+
+    def test_singular_eval_dir_counts_in_e4_and_g(self):
+        self.write("app/main.py")
+        self.write("eval/cases.json", "[]\n")
+        cats = self.cats()
+        self.assertEqual(cats["E"].sub_scores["E4_PromptTests"], 2)
+        self.assertTrue(cats["E"].evidence["evals_dir"])
+        self.assertEqual(cats["G"].score, 3)
+        self.assertEqual(cats["G"].evidence["eval_dirs"], ["eval"])
+
+    def test_review_md_counts_in_e2_capped_at_four(self):
+        self.write("app/main.py")
+        self.write("REVIEW.md", "# Review Rules\n- R-01: keep diffs small\n")
+        e1 = self.cats()["E"]
+        self.assertEqual(e1.sub_scores["E2_CriticReview"], 2)
+        self.assertTrue(e1.evidence["review_md"])
+        self.write(".github/CODEOWNERS", "* @team\n")
+        self.write(".github/PULL_REQUEST_TEMPLATE.md", "## Summary\n")
+        e2 = self.cats()["E"]
+        self.assertEqual(e2.sub_scores["E2_CriticReview"], 4)
+
+    def test_empty_repo_stays_zero_in_v23(self):
+        r = score.build_report(self.repo)
+        self.assertEqual(r.meta["rubric_version"], "v2.3-100pt")
+        self.assertEqual((r.total, r.grade), (2, "AI-Hostile"))  # E1 neutral 2/5 only
+
+
 class SkillFile(unittest.TestCase):
     def test_frontmatter_and_length(self):
         text = (ROOT / "SKILL.md").read_text(encoding="utf-8")

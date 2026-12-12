@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""AI-Readiness Cartography — 저장소 채점기 (루브릭 v2.2, 100점, 7 카테고리).
+"""AI-Readiness Cartography — 저장소 채점기 (루브릭 v2.3, 100점, 7 카테고리).
 
 저장소를 읽기만 하고, 점수·지적·액션을 JSON과 markdown으로 낸다.
 
@@ -73,8 +73,8 @@ MSG: dict[str, tuple[str, str]] = {
     "b.nonobvious": ("Why·Note·Gotcha처럼 숨은 규칙을 알리는 표시가 적음",
                      "too few hidden-rule markers like Why/Note/Gotcha"),
     "b.crossref": ("관련 module·context로 가는 링크가 적음", "too few cross-links between related modules / context"),
-    "c.store": ("MEMORY.md·ADR·docs/decisions·에이전트 규칙 폴더가 없음 — 결정 이유를 남길 곳이 없음",
-                "no MEMORY.md / ADR / docs/decisions / agent rules — nowhere to keep decisions"),
+    "c.store": ("MEMORY.md·ADR·docs/DECISIONS.md·docs/RULES.md·에이전트 규칙 폴더가 없음 — 결정 이유를 남길 곳이 없음",
+                "no MEMORY.md / ADR / docs/DECISIONS.md / docs/RULES.md / agent rules — nowhere to keep decisions"),
     "c.deps": ("module 절반 이상에 의존성 절이 없음", "dependencies section missing in more than half of modules"),
     "c.patterns": ("module 절반 이상에 '흔한 수정 방법' 절이 없음",
                    "common modification patterns section missing in more than half of modules"),
@@ -83,7 +83,7 @@ MSG: dict[str, tuple[str, str]] = {
     "d.section": ("어떤 context 파일에도 의존성 절이 없음", "no dependency section in any context file"),
     "e.refs": ("없는 경로 후보 {n}건 (참조 {total}건 중) — 예: {items}",
                "{n} candidate missing paths (of {total} refs) — e.g. {items}"),
-    "e.review": ("CODEOWNERS도 PR 템플릿도 없음", "no CODEOWNERS / PR template"),
+    "e.review": ("CODEOWNERS·PR 템플릿·REVIEW.md가 모두 없음", "no CODEOWNERS / PR template / REVIEW.md"),
     "e.evals": ("에이전트 평가·프롬프트 시험 폴더가 없음", "no agent eval / prompt test directory"),
     "f.drift": ("module {total}개 중 {n}개의 context가 코드보다 30일 넘게 뒤처짐",
                 "context for {n}/{total} modules is 30+ days behind the code"),
@@ -512,11 +512,68 @@ def score_b(context_files: list[Path], repo: Path) -> CategoryScore:
 # ----------------------------------------------------------------------------
 # C. Tribal Knowledge Externalization (Five-Question Framework)
 # ----------------------------------------------------------------------------
+def find_central_tribal_docs(repo: Path) -> list[str]:
+    """중앙 결정·규칙 문서(DECISIONS.md, RULES.md 등) 중 내용이 있는 파일을 찾는다."""
+    candidates = (
+        "DECISIONS.md", "docs/DECISIONS.md", "docs/decisions.md",
+        "RULES.md", "docs/RULES.md", "docs/rules.md",
+    )
+    out: list[str] = []
+    seen: set[tuple[int, int]] = set()
+    for rel in candidates:
+        p = repo / rel
+        if p.is_file():
+            st = p.stat()
+            if st.st_size > 0:
+                key = (st.st_dev, st.st_ino)
+                if key not in seen:
+                    seen.add(key)
+                    out.append(p.relative_to(repo).as_posix())
+    return out
+
+
+def find_architecture_docs(repo: Path) -> list[Path]:
+    """아키텍처·의존성 문서를 찾는다. docs/ 아래 번호·하위 폴더 파일도 보되 archive*/experiments는 제외한다."""
+    exact = (
+        "ARCHITECTURE.md", "docs/architecture.md", "docs/ARCHITECTURE.md",
+        "docs/dependency-graph.md", "docs/data-flow.md",
+    )
+    arch_name = re.compile(r"(?:architecture|dependency[-_]graph|data[-_]flow)", re.IGNORECASE)
+    out: list[Path] = []
+    seen: set[tuple[int, int]] = set()
+    for rel in exact:
+        p = repo / rel
+        if p.is_file():
+            st = p.stat()
+            if st.st_size > 0:
+                key = (st.st_dev, st.st_ino)
+                if key not in seen:
+                    seen.add(key)
+                    out.append(p)
+    docs_dir = repo / "docs"
+    if docs_dir.is_dir():
+        for p in sorted(docs_dir.rglob("*.md")):
+            if not p.is_file() or inside_ignored(p, repo):
+                continue
+            st = p.stat()
+            if st.st_size == 0:
+                continue
+            rel_parts = p.relative_to(docs_dir).parts[:-1]
+            if any(part.lower().startswith("archive") or part.lower() == "experiments" for part in rel_parts):
+                continue
+            if arch_name.search(p.stem):
+                key = (st.st_dev, st.st_ino)
+                if key not in seen:
+                    seen.add(key)
+                    out.append(p)
+    return out
+
+
 def score_c(modules: list[Module], repo: Path) -> CategoryScore:
     if not modules:
         return CategoryScore(name="Tribal Knowledge Externalization", score=0, max=20)
 
-    # Detect MEMORY.md / ADR / decisions / 3-agent memory & modular rules
+    # Detect MEMORY.md / ADR / decisions / central docs / 3-agent memory & modular rules
     has_memory = (repo / "MEMORY.md").exists()
     agent_mem_hits = (
         list(repo.glob(".claude/memory*"))
@@ -524,6 +581,7 @@ def score_c(modules: list[Module], repo: Path) -> CategoryScore:
         + list(repo.glob(".codex/memory*"))
     )
     agent_rule_hits = [p for p in find_agent_rule_files(repo) if p.stat().st_size > 0]
+    central_docs = find_central_tribal_docs(repo)
     adr_dirs = [
         repo / "docs" / "adr",
         repo / "docs" / "decisions",
@@ -532,7 +590,8 @@ def score_c(modules: list[Module], repo: Path) -> CategoryScore:
     has_adr = any(d.exists() for d in adr_dirs)
     has_agent_memory = bool(agent_mem_hits)
     has_agent_rules = bool(agent_rule_hits)
-    has_tribal_store = has_memory or has_adr or has_agent_memory or has_agent_rules
+    has_central_docs = bool(central_docs)
+    has_tribal_store = has_memory or has_adr or has_agent_memory or has_agent_rules or has_central_docs
 
     # Per-module Q1-Q4 from context file content
     q_pass = [0, 0, 0, 0, 0]  # Q1..Q5
@@ -581,6 +640,7 @@ def score_c(modules: list[Module], repo: Path) -> CategoryScore:
             "adr": has_adr,
             "agent_memory": has_agent_memory,
             "agent_rules": has_agent_rules,
+            "central_docs": central_docs,
             "tribal_store": has_tribal_store,
             "modules_total": n,
             "q1_owns": q_pass[0],
@@ -597,11 +657,16 @@ def score_c(modules: list[Module], repo: Path) -> CategoryScore:
 # D. Cross-Module Dependency & Data Flow Mapping
 # ----------------------------------------------------------------------------
 def score_d(repo: Path, context_files: list[Path]) -> CategoryScore:
-    has_arch = any((repo / p).exists() for p in (
-        "ARCHITECTURE.md", "docs/architecture.md", "docs/ARCHITECTURE.md",
-        "docs/dependency-graph.md", "docs/data-flow.md",
-    ))
-    has_mermaid = any(RE_MERMAID.search(read_text(p)) for p in context_files)
+    arch_docs = find_architecture_docs(repo)
+    has_arch = bool(arch_docs)
+    mermaid_sources: list[Path] = []
+    seen_mermaid: set[Path] = set()
+    for p in (*context_files, *arch_docs):
+        resolved = p.resolve()
+        if resolved not in seen_mermaid:
+            seen_mermaid.add(resolved)
+            mermaid_sources.append(p)
+    has_mermaid = any(RE_MERMAID.search(read_text(p)) for p in mermaid_sources)
     has_deps_section = sum(1 for p in context_files if RE_DEPS_HEADING.search(read_text(p)))
     has_workspace = any((repo / f).exists() for f in (
         "turbo.json", "nx.json", "pnpm-workspace.yaml", "lerna.json",
@@ -634,6 +699,7 @@ def score_d(repo: Path, context_files: list[Path]) -> CategoryScore:
         max=15,
         evidence={
             "architecture_doc": has_arch,
+            "architecture_docs": [p.relative_to(repo).as_posix() for p in arch_docs],
             "mermaid_diagrams": has_mermaid,
             "context_with_deps_section": has_deps_section,
             "monorepo_workspace": has_workspace,
@@ -668,12 +734,18 @@ def score_e(repo: Path, context_files: list[Path]) -> CategoryScore:
     has_pr_template = any((repo / p).exists() for p in (
         ".github/pull_request_template.md", ".github/PULL_REQUEST_TEMPLATE.md",
     ))
+    has_review_md = any(
+        (repo / p).is_file() and (repo / p).stat().st_size > 0
+        for p in ("REVIEW.md", ".github/REVIEW.md")
+    )
     e2 = 0
     if has_codeowners:
         e2 += 2
     if has_pr_template:
         e2 += 2
-    sub["E2_CriticReview"] = e2
+    if has_review_md:
+        e2 += 2
+    sub["E2_CriticReview"] = min(4, e2)
 
     # E3 Task validation commands actually exist
     have_pkg_json = (repo / "package.json").exists()
@@ -692,7 +764,7 @@ def score_e(repo: Path, context_files: list[Path]) -> CategoryScore:
     sub["E3_TaskValidation"] = min(4, e3)
 
     # E4 Prompt / agent eval tests
-    has_evals = any((repo / p).exists() for p in ("evals", "benchmarks", "agent-evals", "prompts/test", "tests/agent"))
+    has_evals = any((repo / p).exists() for p in ("eval", "evals", "benchmarks", "agent-evals", "prompts/test", "tests/agent"))
     sub["E4_PromptTests"] = 2 if has_evals else 0
 
     pts = sum(sub.values())
@@ -702,7 +774,7 @@ def score_e(repo: Path, context_files: list[Path]) -> CategoryScore:
     if bad_refs:
         sample = ", ".join(f"{p.relative_to(repo)}: {ref}" for p, ref in bad_refs[:4])
         findings.append(msg("e.refs", n=len(bad_refs), total=total_refs, items=sample))
-    if not has_codeowners and not has_pr_template:
+    if not has_codeowners and not has_pr_template and not has_review_md:
         findings.append(msg("e.review"))
     if not has_evals:
         findings.append(msg("e.evals"))
@@ -717,6 +789,7 @@ def score_e(repo: Path, context_files: list[Path]) -> CategoryScore:
             "broken_refs": [f"{p.relative_to(repo).as_posix()}: {ref}" for p, ref in bad_refs],
             "codeowners": has_codeowners,
             "pr_template": has_pr_template,
+            "review_md": has_review_md,
             "ci_workflows": have_workflows,
             "husky": have_husky,
             "evals_dir": has_evals,
@@ -846,7 +919,7 @@ def score_f(modules: list[Module], repo: Path) -> CategoryScore:
 # G. Agent Performance Outcomes
 # ----------------------------------------------------------------------------
 def score_g(repo: Path) -> CategoryScore:
-    eval_dirs = [p for p in ("evals", "benchmarks", "agent-evals", "agent-metrics") if (repo / p).exists()]
+    eval_dirs = [p for p in ("eval", "evals", "benchmarks", "agent-evals", "agent-metrics") if (repo / p).exists()]
     metric_files = list(repo.glob("**/agent-results.json")) + list(repo.glob("**/.skill-eval.json"))
     metric_files = [m for m in metric_files if not inside_ignored(m, repo)]
     has_telemetry_hint = any(
@@ -1082,7 +1155,7 @@ def build_report(repo: Path, lang: str = "ko") -> Report:
             "repo": repo.name,
             "scored_at": datetime.now(timezone.utc).strftime("%Y-%m-%d"),
             "git_branch": git_branch(repo),
-            "rubric_version": "v2.2-100pt",
+            "rubric_version": "v2.3-100pt",
             "lang": _lang,
             "modules_total": len(modules),
             "context_files_total": len(context_files),

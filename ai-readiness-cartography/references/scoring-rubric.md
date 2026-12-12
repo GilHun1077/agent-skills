@@ -1,4 +1,4 @@
-# AI 준비도 루브릭 v2.2 (100점 · 7 카테고리)
+# AI 준비도 루브릭 v2.3 (100점 · 7 카테고리)
 
 이 문서는 `scripts/score.py`가 **실제로 계산하는 것**을 적는다. 사람이 볼 것은 "사람 확인"에 따로 적고, 점수에는 넣지 않는다.
 
@@ -36,22 +36,22 @@
 2. 흔한 수정 방법은 — 제목에 pattern·how to·common change·workflow·recipe
 3. 실패를 부르는 숨은 규칙은 — B4와 같은 표시
 4. 다른 module과의 의존은 — 제목에 depend·cross-module·import·see also·related, 또는 본문에 depends on
-5. 결정 이유를 남기는 곳은 — `MEMORY.md`, `docs/adr`, `docs/decisions`, `adr`, `.claude/memory*`, `.agents/memory*`, `.codex/memory*`, 또는 내용이 있는 에이전트 규칙 파일(`.agents/rules/**/*.md`, `.claude/rules/**/*.md`, `.codex/instructions.md`)
+5. 결정 이유를 남기는 곳은 — `MEMORY.md`, `docs/adr`, `docs/decisions`, `adr`, 내용이 있는 중앙 결정·규칙 문서(`DECISIONS.md`, `docs/DECISIONS.md`, `RULES.md`, `docs/RULES.md`), `.claude/memory*`, `.agents/memory*`, `.codex/memory*`, 또는 내용이 있는 에이전트 규칙 파일(`.agents/rules/**/*.md`, `.claude/rules/**/*.md`, `.codex/instructions.md`)
 
 1~4는 module 평균, 5는 저장소에 하나. 제목 판정은 **영어 낱말**만 본다. 한국어 제목만 쓰는 저장소는 실제보다 낮게 나온다.
 
 ## D. 의존성 지도 · 15
 
-`ARCHITECTURE.md`·`docs/architecture.md`·`docs/dependency-graph.md`·`docs/data-flow.md` 중 하나 6점 · context 파일의 mermaid 3점 · 의존성 절이 context 파일 절반 이상 4점(하나라도 있으면 2점) · `turbo.json`·`nx.json`·`pnpm-workspace.yaml`·`lerna.json` 2점.
+`ARCHITECTURE.md`·`docs/architecture.md`·`docs/dependency-graph.md`·`docs/data-flow.md` 또는 `docs/` 아래 비-archive 아키텍처 문서(`*architecture*.md` 등) 중 하나 6점 · context 또는 아키텍처 문서의 mermaid 3점 · 의존성 절이 context 파일 절반 이상 4점(하나라도 있으면 2점) · `turbo.json`·`nx.json`·`pnpm-workspace.yaml`·`lerna.json` 2점.
 
 ## E. 검증 · 15
 
 | 항목 | 점수 | 계산 |
 |---|---|---|
 | E1 Reference Accuracy | 5 | context 파일의 경로 중 실제로 있는 비율 × 5. 경로가 없으면 2 |
-| E2 Critic Review | 4 | CODEOWNERS 2 + PR 템플릿 2 |
+| E2 Critic Review | 4 | CODEOWNERS 2 + PR 템플릿 2 + REVIEW.md 2 (최대 4) |
 | E3 Task Validation | 4 | `package.json`·`pyproject.toml`·`Makefile` 중 하나 2 + husky 1 + GitHub 워크플로 1 |
-| E4 Prompt Tests | 2 | `evals`·`benchmarks`·`agent-evals`·`prompts/test`·`tests/agent` 폴더 |
+| E4 Prompt Tests | 2 | `eval`·`evals`·`benchmarks`·`agent-evals`·`prompts/test`·`tests/agent` 폴더 |
 
 **E1 규칙.** 폴더가 하나 이상 든 경로(`src/app/page.tsx`)만 본다. URL, `~/`·`$HOME/`·`<자리>/`로 시작하는 것은 뺀다. 문서가 있는 폴더부터 저장소 루트까지 올라가며 기준으로 삼아 하나라도 있으면 통과다. 남은 것은 **후보**다. 만들어질 파일, 다른 저장소의 파일, 예시일 수 있으니 열어서 판정한다.
 
@@ -75,7 +75,7 @@
 
 ## G. 성과 측정 · 5
 
-`evals`·`benchmarks`·`agent-evals`·`agent-metrics` 폴더 3점 · `agent-results.json`·`.skill-eval.json` 1점 · 루트 문서(`CLAUDE.md`·`AGENTS.md`·`GEMINI.md`·`README.md`)에 telemetry 관련 낱말(`telemetry`, `opentelemetry`, `claude|codex|gemini|antigravity ... session`, `agent ... log`) 1점. 재 볼 만한 것: 작업 통과율, 작업당 도구 호출과 토큰, 다시 한 PR 비율.
+`eval`·`evals`·`benchmarks`·`agent-evals`·`agent-metrics` 폴더 3점 · `agent-results.json`·`.skill-eval.json` 1점 · 루트 문서(`CLAUDE.md`·`AGENTS.md`·`GEMINI.md`·`README.md`)에 telemetry 관련 낱말(`telemetry`, `opentelemetry`, `claude|codex|gemini|antigravity ... session`, `agent ... log`) 1점. 재 볼 만한 것: 작업 통과율, 작업당 도구 호출과 토큰, 다시 한 PR 비율.
 
 ## 등급
 
@@ -92,6 +92,13 @@
 ## 할 일 순서
 
 `우선순위 = 영향(1~10) ÷ 시간`. 영향과 시간은 스크립트에 적어 둔 **추정값**이고 잰 값이 아니다. 시간 표시: S = 1시간 이하, M = 4시간 이하, L = 그 이상.
+
+## v2.2 → v2.3 (중앙 문서형 저장소 루브릭 보정)
+
+- C Q5: `docs/DECISIONS.md`·`docs/RULES.md`(및 루트 `DECISIONS.md`·`RULES.md`) 등 내용이 있는 중앙 결정·규칙 문서를 결정 저장소로 인정(`C.evidence.central_docs` 기록).
+- D: `docs/` 아래 비-archive·비-experiments 아키텍처 문서(예: `docs/replan/04-architecture.md`)를 인정하고, 아키텍처 문서 안의 mermaid 다이어그램도 집계(`D.evidence.architecture_docs` 기록).
+- E2: 내용이 있는 `REVIEW.md`·`.github/REVIEW.md`를 리뷰 규칙으로 인정(CODEOWNERS·PR 템플릿과 합산 최대 4점).
+- E4·G: 복수 `evals/`뿐 아니라 단수 `eval/` 폴더도 에이전트 평가 폴더로 인정.
 
 ## v2.1 → v2.2 (3-에이전트 대응)
 
