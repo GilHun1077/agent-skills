@@ -3,7 +3,7 @@ name: skill-evaluator
 description: 설치된 에이전트 스킬(Claude Code · Codex · Antigravity)을 처음부터 끝까지 평가한다. 스킬 자체의 계약에서 테스트 사례를 생성하고, 격리 세션에서 실행하고, 기록된 근거를 독립 채점자가 채점해 사례별 PASS/FAIL을 인용 근거와 함께 보고한다. 스킬 품질, 호출 정확성, 회귀, 스킬 변경 전후 또는 에이전트 간 비교를 요청할 때 사용한다.
 compatibility: "Python >=3.11, uv. 독립 채점·기준 작성 및 --agent claude에는 인증된 Claude Code 필요. --agent codex에는 Codex CLI, --agent antigravity에는 agy CLI 필요."
 metadata:
-  version: "1.2.0"
+  version: "1.3.0"
 ---
 
 # 스킬 평가
@@ -31,7 +31,7 @@ metadata:
 
 ## 전후 · 에이전트 간 비교
 
-같은 `eval_criteria.yaml`로 두 실행(전/후 또는 `--agent claude` vs `--agent codex` / `--agent antigravity`)을 돌린 뒤 `evaluate.py compare RUN_A RUN_B --output compare.html`을 실행한다. `--resume RUN_DIR`은 중단된 실행을 이어 가고, `--regrade RUN_DIR`은 보존된 실행 결과를 현재 evaluator로 다시 채점한다.
+같은 `eval_criteria.yaml`로 두 실행(전/후, `--agent` 간, 또는 스킬 제거 대조군 `--without-skill` vs 스킬 적용)을 돌린 뒤 `evaluate.py compare RUN_A RUN_B --output compare.html`을 실행한다. `--case TC-001`로 특정 사례만 선택 실행하고, `--resume RUN_DIR`은 중단된 실행을 이어 가며, `--regrade RUN_DIR`은 보존된 실행 결과를 현재 evaluator로 다시 채점한다. 스테이징 시 대상 스킬의 `evals/` 폴더는 자동 제외된다.
 
 ## 사용자에게 알릴 것
 

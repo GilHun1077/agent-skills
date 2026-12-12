@@ -4,7 +4,7 @@ description: "설치된 에이전트 스킬 폴더나 스킬 저장소를 훑어
 license: MIT
 compatibility: "Python 3.11+, 표준 라이브러리만"
 metadata:
-  version: "1.0.0"
+  version: "1.1.0"
 ---
 
 # 스킬 점검
@@ -27,7 +27,7 @@ python3 -I <skill>/scripts/skills_lint.py                 # 이 컴퓨터에 설
 python3 -I <skill>/scripts/skills_lint.py --root <저장소>   # 저장소 하나(아래 폴더까지)
 ```
 
-옵션: `--json`(기계용), `--fail-on error|warning|never`(기본 `error`), `--allow-name <이름>`(바꿀 수 없는 옛 이름의 `name-format`만 봐 준다. 사용자가 정한 이름만 준다). 종료 코드 1은 **문제가 있다**는 뜻이지 실행 실패가 아니다. 2가 실행 실패다.
+옵션: `--json`(기계용), `--fail-on error|warning|never`(기본 `error`), `--portable`(3-에이전트 공용성 경고: `host-path`·`host-tool`), `--allow-name <이름>`(바꿀 수 없는 옛 이름의 `name-format`만 봐 준다. 사용자가 정한 이름만 준다). 종료 코드 1은 **문제가 있다**는 뜻이지 실행 실패가 아니다. 2가 실행 실패다.
 완료: 첫 줄에 `스킬 N개 · 오류 · 경고`가 나왔고 N이 예상과 맞다. N이 다르면 왜 다른지 알기 전에는 다음 단계로 가지 않는다.
 
 **2. 오류부터 원문을 연다.** 보고의 `파일:줄`을 열어 맞는지 본다.
@@ -42,6 +42,7 @@ python3 -I <skill>/scripts/skills_lint.py --root <저장소>   # 저장소 하�
 | `field-unknown` | 경고 | 규격 6개 밖의 필드. 일부 에이전트에서만 통한다 |
 | `trigger-overlap` | 경고 | 설명에 **따옴표로 적은** 같은 말을 여러 스킬이 쓴다 |
 | `stale-path` `abs-path` | 경고 | SKILL.md에 적힌 없는 경로, 저장소에 적힌 홈 폴더 절대 경로 |
+| `host-path` `host-tool` | 경고 (`--portable`) | 특정 호스트 전용 스킬 설치 경로나 단일 호스트 전용 도구명 하드코딩 |
 
 완료: 모든 오류에 "맞음 / 거짓 경보 + 이유"가 있다.
 

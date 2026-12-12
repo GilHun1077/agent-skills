@@ -183,8 +183,18 @@ def native_stage(analysis, case, case_dir, options):
     stage = Path(case_dir) / "native-plugin"
     stage.mkdir(parents=True, exist_ok=True)
     name = analysis["name"]
-    if analysis.get("plugin_root"):
-        copy_tree(analysis["plugin_root"], stage)
+    without_skill = bool(options.get("without_skill"))
+    if without_skill:
+        write_json(
+            stage / ".claude-plugin/plugin.json",
+            {
+                "name": "evaluated-skill-ablation",
+                "version": "1.0.0",
+                "description": "스킬 제거 대조군(ablation)용 빈 플러그인",
+            },
+        )
+    elif analysis.get("plugin_root"):
+        copy_tree(analysis["plugin_root"], stage, exclude_dirs={"evals"})
     else:
         write_json(
             stage / ".claude-plugin/plugin.json",
@@ -194,7 +204,9 @@ def native_stage(analysis, case, case_dir, options):
                 "description": "스킬 평가를 위한 격리된 소스 스냅샷",
             },
         )
-        copy_tree(analysis["installed_path"], stage / "skills" / name)
+        copy_tree(
+            analysis["installed_path"], stage / "skills" / name, exclude_dirs={"evals"}
+        )
     casepath = stage / "skill-evaluator-cases" / case["id"]
     casepath.mkdir(parents=True, exist_ok=True)
     native = {
@@ -224,7 +236,11 @@ def native_stage(analysis, case, case_dir, options):
     }
     if options.get("model"):
         native["execution"]["model"] = options["model"]
-    if case["category"] != "invocation" and case.get("forced_context", True):
+    if (
+        not without_skill
+        and case["category"] != "invocation"
+        and case.get("forced_context", True)
+    ):
         native["execution"]["append_system_prompt"] = (
             f"이 동작 평가에서는 {analysis.get('plugin_name', 'evaluated-skill')}:{name} 스킬을 사용하세요. 필요한 참고 문서를 읽으세요."
         )
@@ -638,7 +654,12 @@ def stage_agent_workspace(
             timeout=15,
         )
     name = analysis["name"]
-    copy_tree(analysis["installed_path"], sandbox / ".agents" / "skills" / name)
+    if not options.get("without_skill"):
+        copy_tree(
+            analysis["installed_path"],
+            sandbox / ".agents" / "skills" / name,
+            exclude_dirs={"evals"},
+        )
     wd = case.get("working_directory", options.get("default_working_directory", "."))
     if wd != ".":
         source = Path(wd).expanduser()
@@ -696,8 +717,10 @@ def collect_workspace_files(sandbox: Path, case_dir: Path) -> list[dict]:
     return files
 
 
-def build_case_prompt(analysis, case) -> str:
+def build_case_prompt(analysis, case, options=None) -> str:
     prompt = case["prompt"]
+    if options and options.get("without_skill"):
+        return prompt
     if case["category"] != "invocation" and case.get("forced_context", True):
         name = analysis["name"]
         return (
@@ -1207,7 +1230,7 @@ def codex_execute(analysis, case, case_dir, options):
         os.symlink(user_auth, codex_home / "auth.json")
     grants = set(options.get("allow_tools", []))
     sandbox_mode = "workspace-write" if grants & WRITE_TOOLS else "read-only"
-    prompt_text = build_case_prompt(analysis, case)
+    prompt_text = build_case_prompt(analysis, case, options)
     argv = [
         "codex",
         "exec",
@@ -1419,7 +1442,7 @@ def antigravity_execute(analysis, case, case_dir, options):
     )
     grants = set(options.get("allow_tools", []))
     timeout_sec = case.get("timeout_seconds", options["timeout"])
-    prompt_text = build_case_prompt(analysis, case)
+    prompt_text = build_case_prompt(analysis, case, options)
     argv = [
         "agy",
         "--output-format",

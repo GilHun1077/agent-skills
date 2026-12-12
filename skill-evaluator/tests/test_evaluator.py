@@ -1954,3 +1954,76 @@ class MultiAgentAdapters(unittest.TestCase):
         self.assertIn("실행 에이전트", html_text)
         self.assertIn("claude", html_text)
         self.assertIn("codex", html_text)
+
+    def test_staging_excludes_target_skill_evals_directory(self):
+        skill_dir = self.root / "my-skill"
+        (skill_dir / "scripts").mkdir(parents=True)
+        (skill_dir / "evals").mkdir(parents=True)
+        (skill_dir / "SKILL.md").write_text(
+            "---\nname: my-skill\ndescription: demo skill\n---\nbody\n"
+        )
+        (skill_dir / "scripts/run.py").write_text("print('ok')\n")
+        (skill_dir / "evals/HISTORY.md").write_text("SECRET_EVAL_NOTE\n")
+        analysis = discover(str(skill_dir))
+        case = dict(self.case, working_directory=".")
+        stage = adapters.native_stage(
+            analysis, case, self.root / "case-native", {"timeout": 120}
+        )
+        self.assertTrue((stage / "skills/my-skill/SKILL.md").is_file())
+        self.assertTrue((stage / "skills/my-skill/scripts/run.py").is_file())
+        self.assertFalse((stage / "skills/my-skill/evals").exists())
+        sandbox = adapters.stage_agent_workspace(
+            analysis, case, self.root / "case-codex", {"timeout": 120}, agent="codex"
+        )
+        self.assertTrue((sandbox / ".agents/skills/my-skill/SKILL.md").is_file())
+        self.assertFalse((sandbox / ".agents/skills/my-skill/evals").exists())
+
+    def test_without_skill_ablation_skips_staging_prompt_and_routing_failure(self):
+        skill_dir = self.root / "ablation-skill"
+        skill_dir.mkdir(parents=True)
+        (skill_dir / "SKILL.md").write_text(
+            "---\nname: ablation-skill\ndescription: demo\n---\nbody\n"
+        )
+        analysis = discover(str(skill_dir))
+        opts = {"timeout": 120, "without_skill": True}
+        case = dict(
+            self.case,
+            category="best_practices",
+            working_directory=".",
+            forced_context=True,
+        )
+        stage = adapters.native_stage(analysis, case, self.root / "ab-native", opts)
+        self.assertFalse((stage / "skills/ablation-skill").exists())
+        native_cfg = core.read_data(
+            stage / "skill-evaluator-cases" / case["id"] / "case.yaml"
+        )
+        self.assertNotIn("append_system_prompt", native_cfg["execution"])
+        sandbox = adapters.stage_agent_workspace(
+            analysis, case, self.root / "ab-codex", opts, agent="codex"
+        )
+        self.assertFalse((sandbox / ".agents/skills/ablation-skill").exists())
+        self.assertEqual(
+            adapters.build_case_prompt(analysis, case, opts), case["prompt"]
+        )
+        inv_case = dict(
+            self.case,
+            category="invocation",
+            project="ablation-skill",
+            expect_invocation=True,
+        )
+        exec_no_skill = {
+            "response": "ok",
+            "tool_calls": [],
+            "artifacts": {"files": [], "urls": []},
+            "metadata": {"skill_invocations": []},
+        }
+        self.assertTrue(
+            core.deterministic_checks(inv_case, exec_no_skill)["routing_failure"]
+        )
+        self.assertFalse(
+            core.deterministic_checks(inv_case, exec_no_skill, without_skill=True)[
+                "routing_failure"
+            ]
+        )
+        parsed = evaluate.parse_args(["ablation-skill", "--without-skill", "--quick"])
+        self.assertTrue(evaluate.resolved_options(parsed)["without_skill"])

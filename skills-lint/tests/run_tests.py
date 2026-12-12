@@ -308,6 +308,13 @@ class LintTest(unittest.TestCase):
         self.assertEqual(self.call("--root", self.p("empty")).returncode, 2)
         self.assertEqual(self.call().returncode, 2)
 
+    def test_portable_flag_warns_on_host_paths_and_tools(self):
+        self.write(os.path.join(self.repo, "alpha", "scripts", "ok.py"), "")
+        self.skill("alpha", front("alpha") + "실행: ~/.claude/skills/alpha/scripts/ok.py\n도구: AskUserQuestion, TodoWrite\n")
+        self.assertEqual(self.codes("--root", self.repo), [])
+        got = sorted((i["code"], i["level"], i["line"]) for i in self.lint("--root", self.repo, "--portable")["issues"])
+        self.assertEqual(got, [("host-path", "warning", 5), ("host-tool", "warning", 6)])
+
     def test_does_not_change_files_and_hides_home(self):
         base = os.path.join(self.home, ".claude", "skills")
         self.skill("alpha", front("beta") + "[x](none.md)\n", base)

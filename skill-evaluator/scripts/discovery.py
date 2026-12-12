@@ -178,12 +178,16 @@ def discover(target, source=None):
     }
 
 
-def copy_tree(src, dst):
+def copy_tree(src, dst, exclude_dirs: set[str] | None = None):
     src = Path(src).resolve()
     dst = Path(dst)
     dst.mkdir(parents=True, exist_ok=True)
+    skip = exclude_dirs or set()
     for p in skill_files(src):
-        out = dst / p.relative_to(src)
+        rel = p.relative_to(src)
+        if skip and any(part in skip for part in rel.parts):
+            continue
+        out = dst / rel
         out.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(p, out)
         out.chmod(p.stat().st_mode & 0o777)

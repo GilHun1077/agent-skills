@@ -76,6 +76,7 @@ def resolved_options(args):
         "cases": getattr(args, "case", None) or [],
         "sequential": bool(getattr(args, "sequential", False)),
         "agent": getattr(args, "agent", None) or "claude",
+        "without_skill": bool(getattr(args, "without_skill", False)),
     }
 
 
@@ -811,6 +812,7 @@ def execute(run, manifest, criteria, analysis):
                         [r[c["id"]] for r in rounds],
                         options["binary"],
                         options["mode"],
+                        without_skill=bool(options.get("without_skill")),
                     )
                     graded["judge_cost_usd"] = (
                         sum(u["cost_usd"] for u in costs) / len(batch)
@@ -913,6 +915,7 @@ def parser():
         "concurrency": "동시 실행 수(1~8)",
         "judge-rounds": "독립 채점 라운드 수(1/3/5)",
         "agent": "평가 대상 실행 에이전트 (claude | codex | antigravity, 기본: claude)",
+        "without-skill": "대조군(ablation): 대상 스킬을 스테이징하지 않고 기본 에이전트만으로 실행합니다",
     }
     p.add_argument(
         "positional",
@@ -957,6 +960,7 @@ def parser():
         "accept-criteria",
         "reuse-criteria",
         "trust-target",
+        "without-skill",
     ):
         p.add_argument("--" + flag, action="store_true", help=help_text[flag])
     for flag in (
@@ -1034,12 +1038,24 @@ def main():
             raise EvalError("A/B 평가 기준이 달라 개선 효과를 주장할 수 없습니다")
         agent_a = ma.get("options", {}).get("agent", "claude")
         agent_b = mb.get("options", {}).get("agent", "claude")
+        ablation_a = bool(ma.get("options", {}).get("without_skill", False))
+        ablation_b = bool(mb.get("options", {}).get("without_skill", False))
         if args.output:
             from compare_report import build
 
-            label_a = agent_a if agent_a != agent_b else "before"
-            label_b = agent_b if agent_a != agent_b else "after"
+            if ablation_a != ablation_b:
+                label_a = "without-skill" if ablation_a else "with-skill"
+                label_b = "without-skill" if ablation_b else "with-skill"
+            elif agent_a != agent_b:
+                label_a, label_b = agent_a, agent_b
+            else:
+                label_a, label_b = "before", "after"
             print(build(args.target, args.other, args.output, label_a, label_b))
+        score_delta = (
+            round(b["score"] - a["score"], 3)
+            if a.get("score") is not None and b.get("score") is not None
+            else None
+        )
         print(
             json.dumps(
                 {
@@ -1047,7 +1063,10 @@ def main():
                     "after": b["run_id"],
                     "before_agent": agent_a,
                     "after_agent": agent_b,
+                    "before_without_skill": ablation_a,
+                    "after_without_skill": ablation_b,
                     "pass_rate_delta": b["pass_rate"] - a["pass_rate"],
+                    "score_delta": score_delta,
                     "duration_delta_seconds": b["duration_seconds"]
                     - a["duration_seconds"],
                     "warning": "관찰 비교입니다. 차이를 해석하려면 모델, fixture, mock 환경, 실제 과제가 같아야 합니다.",

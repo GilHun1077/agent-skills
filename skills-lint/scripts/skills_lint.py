@@ -209,6 +209,25 @@ OWN_REF = re.compile(r"(?:(?<![\w/.~}>$*\"'-])|(?<![\w/.])\./|(?:<[^>\n]*(?:skil
 ABS_REF = re.compile(r"(?<![\w/.:])/(?:Users|home)/([A-Za-z0-9_.-]+)(/[A-Za-z0-9_./-]*)?")
 
 
+HOST_SKILL_PATH = re.compile(HOME + r"/(?:\.(?:claude|codex)|\.gemini/antigravity-cli)/skills/")
+HOST_TOOL_RE = re.compile(r"\b(AskUserQuestion|TodoWrite|ExitPlanMode|EnterPlanMode|NotebookEdit)\b")
+
+
+def portability_issues(text):
+    """3-에이전트 공용성 검사(--portable). SKILL.md에 특정 호스트 스킬 경로나 단일 호스트 도구명이 박혀 있는지 본다."""
+    seen_lines = set()
+    for m in HOST_SKILL_PATH.finditer(text):
+        ln = line_of(text, m.start())
+        if ("host-path", ln) not in seen_lines:
+            seen_lines.add(("host-path", ln))
+            yield "host-path", f"특정 에이전트 전용 스킬 경로 하드코딩({tilde(m.group(0))}) — <skill> 상대 표기 사용 권장", ln
+    for m in HOST_TOOL_RE.finditer(text):
+        ln = line_of(text, m.start())
+        if ("host-tool", ln) not in seen_lines:
+            seen_lines.add(("host-tool", ln))
+            yield "host-tool", f"단일 에이전트 전용 도구명 하드코딩({m.group(1)}) — 에이전트 중립 표현 권장", ln
+
+
 def stale_paths(text, skill_dir, by_folder, repo_mode):
     """SKILL.md에 적힌 경로 중 없는 것. (코드, 설명, 줄). 같은 경로는 처음 한 번만."""
     for m in {m.group(1): m for m in reversed(list(OWN_REF.finditer(text)))}.values():
@@ -263,7 +282,7 @@ def issue(code, level, path, line, message):
     return dict(code=code, level=level, file=shown(path), line=line, message=message)
 
 
-def check(skill_dir, locations, by_folder, repo_mode, allow_names):
+def check(skill_dir, locations, by_folder, repo_mode, allow_names, portable=False):
     path, issues = os.path.join(skill_dir, "SKILL.md"), []
     folder = os.path.basename(os.path.abspath(locations[0]))
 
@@ -315,6 +334,9 @@ def check(skill_dir, locations, by_folder, repo_mode, allow_names):
         rec["triggers"] = triggers(desc)
     for code, message, line in stale_paths(text, skill_dir, by_folder, repo_mode):
         add(code, "warning", line, message)
+    if portable:
+        for code, message, line in portability_issues(text):
+            add(code, "warning", line, message)
     for base, dirs, files in os.walk(skill_dir):
         dirs[:] = sorted(d for d in dirs if d not in SKIP_DIRS and not d.startswith("."))
         for f in sorted(files):
@@ -324,7 +346,7 @@ def check(skill_dir, locations, by_folder, repo_mode, allow_names):
     return rec, issues
 
 
-def lint(roots, repo_mode, allow_names):
+def lint(roots, repo_mode, allow_names, portable=False):
     issues, places, per_root = [], {}, []
     for root in roots:
         found, dangling = (find_in_repo(root), []) if repo_mode else find_installed(root)
@@ -338,7 +360,7 @@ def lint(roots, repo_mode, allow_names):
         by_folder.setdefault(os.path.basename(p), []).append(p)
     skills = {}
     for real, locs in places.items():
-        rec, found = check(locs[0], locs, by_folder, repo_mode, allow_names)
+        rec, found = check(locs[0], locs, by_folder, repo_mode, allow_names, portable=portable)
         skills[real] = rec
         issues += found
 
@@ -395,6 +417,8 @@ def main(argv):
     ap.add_argument("--fail-on", choices=["error", "warning", "never"], default="error")
     ap.add_argument("--allow-name", action="append", default=[], metavar="이름",
                     help="name-format만 봐 줄 이름(이미 설치된 옛 이름 등). 여러 번 줄 수 있다")
+    ap.add_argument("--portable", action="store_true",
+                    help="3-에이전트 공용성 검사 추가(특정 호스트 스킬 경로·단일 호스트 도구명 하드코딩 경고)")
     a = ap.parse_args(argv)
     roots, seen = [], set()
     for r in a.root or INSTALLED:
@@ -406,7 +430,7 @@ def main(argv):
         elif a.root:
             print(f"폴더가 없어요: {r}", file=sys.stderr)
             return 2
-    result = lint(roots, bool(a.root), set(a.allow_name))
+    result = lint(roots, bool(a.root), set(a.allow_name), portable=a.portable)
     if not result["skills"] and not result["issues"]:
         print("SKILL.md가 있는 폴더를 찾지 못했어요", file=sys.stderr)
         return 2

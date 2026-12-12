@@ -423,7 +423,7 @@ def letter(score):
     )
 
 
-def deterministic_checks(case, execution):
+def deterministic_checks(case, execution, without_skill=False):
     qc = case["quality_criteria"]
     target = case["eval_target"]
     texts = []
@@ -454,7 +454,7 @@ def deterministic_checks(case, execution):
             hash_mismatches.append(check["path"])
     invocations = execution["metadata"].get("skill_invocations", [])
     routing_failure = False
-    if case["category"] == "invocation":
+    if case["category"] == "invocation" and not without_skill:
         expected = case.get("expect_invocation", True)
         target = case["project"]
         fired = any(s.split(":")[-1] == target for s in invocations)
@@ -469,8 +469,8 @@ def deterministic_checks(case, execution):
     }
 
 
-def grade_case(case, execution, judgments, binary, mode):
-    checks = deterministic_checks(case, execution)
+def grade_case(case, execution, judgments, binary, mode, without_skill=False):
+    checks = deterministic_checks(case, execution, without_skill=without_skill)
     fail = any(
         checks[k]
         for k in (
