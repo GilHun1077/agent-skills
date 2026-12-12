@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""codex_review.py 테스트. 진짜 codex 대신 가짜 실행 파일을 쓴다(네트워크·유료 호출 없음).
+"""codex_review.py 테스트. 진짜 CLI 대신 가짜 실행 파일을 쓴다(네트워크·유료 호출 없음).
 
 사용: python3 -I tests/run_tests.py
 """
@@ -22,7 +22,7 @@ args = sys.argv[1:]
 stdin = sys.stdin.read()
 out = args[args.index("-o") + 1]
 modes = [oct(os.stat(p).st_mode & 0o777) if os.path.exists(p) else None for p in (out, out + ".log")]
-json.dump(dict(args=args, stdin=stdin, modes=modes), open(os.environ["FAKE_REC"], "w"))
+json.dump(dict(args=args, stdin=stdin, cwd=os.getcwd(), modes=modes), open(os.environ["FAKE_REC"], "w"))
 mode = os.environ.get("FAKE_MODE", "ok")
 if mode == "sleep":
     time.sleep(30)
@@ -42,6 +42,72 @@ print("codex log line")
 sys.exit(3 if mode == "fail" else 0)
 '''
 
+FAKE_CLAUDE = f'''#!{sys.executable}
+import json, os, subprocess, sys, time
+args = sys.argv[1:]
+stdin = sys.stdin.read()
+check_out = os.environ.get("FAKE_CHECK_OUT")
+modes = None
+if check_out:
+    modes = [oct(os.stat(p).st_mode & 0o777) if os.path.exists(p) else None for p in (check_out, check_out + ".log")]
+json.dump(dict(args=args, stdin=stdin, cwd=os.getcwd(), modes=modes), open(os.environ["FAKE_REC"], "w"))
+mode = os.environ.get("FAKE_MODE", "ok")
+if mode == "sleep":
+    time.sleep(30)
+if mode == "child":
+    subprocess.Popen(["/bin/sh", "-c", "sleep 4; echo alive > " + os.environ["FAKE_MARK"]]).wait()
+print("Warning: stderr mcp notice", file=sys.stderr)
+if mode == "badjson":
+    print("not valid json")
+    sys.exit(0)
+if mode == "is_error":
+    print(json.dumps({{"is_error": True, "result": "rate limited"}}))
+    sys.exit(0)
+if mode == "empty":
+    print(json.dumps({{"is_error": False, "result": "   \\n"}}))
+    sys.exit(0)
+reply = "ok" if "Reply with exactly: ok" in stdin else "## findings\\n- none\\n"
+if mode == "badping":
+    reply = os.environ.get("FAKE_REPLY", "cannot help")
+if mode == "warn_stdout":
+    print("Warning: leading stdout warning")
+print(json.dumps({{"type": "result", "subtype": "success", "is_error": False, "result": reply}}))
+if mode == "warn_stdout":
+    print("Trailing non-json line")
+sys.exit(4 if mode == "fail" else 0)
+'''
+
+FAKE_AGY = f'''#!{sys.executable}
+import json, os, subprocess, sys, time
+args = sys.argv[1:]
+check_out = os.environ.get("FAKE_CHECK_OUT")
+modes = None
+if check_out:
+    modes = [oct(os.stat(p).st_mode & 0o777) if os.path.exists(p) else None for p in (check_out, check_out + ".log")]
+json.dump(dict(args=args, cwd=os.getcwd(), modes=modes), open(os.environ["FAKE_REC"], "w"))
+mode = os.environ.get("FAKE_MODE", "ok")
+if mode == "sleep":
+    time.sleep(30)
+if mode == "child":
+    subprocess.Popen(["/bin/sh", "-c", "sleep 4; echo alive > " + os.environ["FAKE_MARK"]]).wait()
+print("agy stderr info", file=sys.stderr)
+if mode == "badjson":
+    print("broken output")
+    sys.exit(0)
+if mode == "status_error":
+    print(json.dumps({{"status": "ERROR", "error": "quota exceeded", "response": ""}}))
+    sys.exit(0)
+if mode == "empty":
+    print(json.dumps({{"status": "SUCCESS", "response": ""}}))
+    sys.exit(0)
+prompt_arg = next((a for a in args if a.startswith("--print=")), "")
+reply = "ok\\n" if "Reply with exactly: ok" in prompt_arg else "## findings\\n- agy ok\\n"
+if mode == "badping":
+    reply = os.environ.get("FAKE_REPLY", "cannot help")
+print(json.dumps({{"conversation_id": "conv-1", "status": "SUCCESS", "response": reply}}))
+sys.exit(5 if mode == "fail" else 0)
+'''
+
 
 class CodexReviewTest(unittest.TestCase):
     def setUp(self):
@@ -49,14 +115,26 @@ class CodexReviewTest(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.root = os.path.realpath(tmp.name)
         self.fake = self.path("codex")
+        self.fake_claude = self.path("claude")
+        self.fake_agy = self.path("agy")
         self.write("codex", FAKE)
-        os.chmod(self.fake, 0o755)
+        self.write("claude", FAKE_CLAUDE)
+        self.write("agy", FAKE_AGY)
+        for p in (self.fake, self.fake_claude, self.fake_agy):
+            os.chmod(p, 0o755)
         self.work = self.path("work")
         os.makedirs(self.work)
         self.prompt = self.write("r1.md", "이 폴더를 리뷰해 줘.")
         self.env = {k: v for k, v in os.environ.items() if not k.startswith("CODEX_REVIEW_")}
-        self.env.update(CODEX_BIN=self.fake, FAKE_REC=self.path("rec.json"), FAKE_MARK=self.path("mark"),
-                        HOME=self.path("home"), TMPDIR=self.root)
+        self.env.update(
+            CODEX_BIN=self.fake,
+            CLAUDE_BIN=self.fake_claude,
+            AGY_BIN=self.fake_agy,
+            FAKE_REC=self.path("rec.json"),
+            FAKE_MARK=self.path("mark"),
+            HOME=self.path("home"),
+            TMPDIR=self.root,
+        )
 
     def path(self, *names):
         return os.path.join(self.root, *names)
@@ -82,11 +160,11 @@ class CodexReviewTest(unittest.TestCase):
     def called(self):
         return os.path.exists(self.path("rec.json"))
 
-    # 호출 모양
+    # 호출 모양 (codex 기본)
     def test_default_shape(self):
         code, res, _ = self.review()
         a = self.fake_call()["args"]
-        self.assertEqual((code, res["exit"], res["out"]), (0, 0, self.path("r1.out.md")))
+        self.assertEqual((code, res["exit"], res["reviewer"], res["out"]), (0, 0, "codex", self.path("r1.out.md")))
         self.assertEqual(a[:2], ["exec", "--skip-git-repo-check"])
         self.assertEqual((a[a.index("-s") + 1], a[a.index("-C") + 1], a[a.index("-o") + 1]),
                          ("read-only", self.work, self.path("r1.out.md")))
@@ -141,7 +219,7 @@ class CodexReviewTest(unittest.TestCase):
     def test_dry_run_shows_search_mode_and_that_it_is_not_inherited(self):
         for args, mode in (((), "disabled"), (("--web",), "live")):
             _, res, _ = self.review("--dry-run", *args)
-            self.assertEqual((res["web_search"], res["web_search_inherited"]), (mode, False))
+            self.assertEqual((res["reviewer"], res["web_search"], res["web_search_inherited"]), ("codex", mode, False))
             self.assertIn(f'web_search="{mode}"', res["cmd"])
 
     def test_effort_rejects_config_injection(self):
@@ -196,7 +274,11 @@ class CodexReviewTest(unittest.TestCase):
         with open(log, encoding="utf-8") as fh:
             rows = [json.loads(line) for line in fh]
         self.assertEqual(len(rows), 1)
-        self.assertEqual(set(rows[0]), {"ts", "cwd", "ping", "exit", "seconds", "out_bytes", "model", "effort", "sandbox"})
+        self.assertEqual(
+            set(rows[0]),
+            {"ts", "cwd", "ping", "reviewer", "exit", "seconds", "out_bytes", "model", "effort", "sandbox"},
+        )
+        self.assertEqual(rows[0]["reviewer"], "codex")
 
     # 실패를 성공으로 읽지 않기
     def test_codex_failure_code_is_returned(self):
@@ -358,6 +440,195 @@ class CodexReviewTest(unittest.TestCase):
         self.review(mode="fail", CODEX_REVIEW_LOG=log)
         with open(log, encoding="utf-8") as fh:
             self.assertEqual([json.loads(line)["exit"] for line in fh], [1, 1, 3])
+
+    # 3-에이전트 리뷰어 선택 (CODEX_REVIEW_REVIEWER / --reviewer)
+    def test_reviewer_env_default_and_override(self):
+        code, res, _ = self.review("--dry-run", CODEX_REVIEW_REVIEWER="claude")
+        self.assertEqual((code, res["reviewer"]), (0, "claude"))
+        self.assertEqual(res["cmd"][0], self.fake_claude)
+
+        code, res, _ = self.review("--dry-run", "--reviewer", "antigravity", CODEX_REVIEW_REVIEWER="claude")
+        self.assertEqual((code, res["reviewer"]), (0, "antigravity"))
+        self.assertEqual(res["cmd"][0], self.fake_agy)
+
+        code, _, err = self.review("--dry-run", CODEX_REVIEW_REVIEWER="unknown")
+        self.assertEqual((code, self.called()), (2, False))
+        self.assertIn("--reviewer", err)
+
+    # claude 리뷰어
+    def test_claude_default_shape_permissions_and_warnings(self):
+        code, res, _ = self.review("--reviewer", "claude", mode="warn_stdout",
+                                   FAKE_CHECK_OUT=self.path("r1.out.md"))
+        rec = self.fake_call()
+        a = rec["args"]
+        self.assertEqual((code, res["exit"], res["reviewer"]), (0, 0, "claude"))
+        self.assertEqual(rec["cwd"], self.work)
+        self.assertEqual(rec["stdin"], "이 폴더를 리뷰해 줘.")
+        self.assertEqual(rec["modes"], ["0o600", "0o600"])
+        self.assertEqual([self.mode_of("r1.out.md"), self.mode_of("r1.out.md.log")], ["0o600", "0o600"])
+        self.assertEqual(a[:5], ["-p", "--no-session-persistence", "--output-format", "json", "--permission-mode"])
+        self.assertEqual(a[a.index("--permission-mode") + 1], "plan")
+        self.assertEqual(a[a.index("--disallowedTools") + 1],
+                         "Edit,Write,MultiEdit,NotebookEdit,WebFetch,WebSearch")
+        with open(res["out"], encoding="utf-8") as fh:
+            self.assertEqual(fh.read(), "## findings\n- none\n")
+        with open(res["log"], encoding="utf-8") as fh:
+            log_text = fh.read()
+        self.assertIn("Warning: stderr mcp notice", log_text)
+        self.assertIn("Warning: leading stdout warning", log_text)
+
+    def test_claude_sandbox_and_web_disallowed_tools_matrix(self):
+        cases = [
+            ((), "plan", "Edit,Write,MultiEdit,NotebookEdit,WebFetch,WebSearch", "disabled"),
+            (("--web",), "plan", "Edit,Write,MultiEdit,NotebookEdit", "live"),
+            (("--sandbox", "workspace-write"), "acceptEdits", "WebFetch,WebSearch", "disabled"),
+            (("--sandbox", "workspace-write", "--web"), "acceptEdits", None, "live"),
+        ]
+        for extra, perm, disallowed, web_mode in cases:
+            code, res, _ = self.review("--reviewer", "claude", "--dry-run", *extra)
+            cmd = res["cmd"]
+            self.assertEqual((code, res["reviewer"], res["web_search"], res["web_search_inherited"]),
+                             (0, "claude", web_mode, False), extra)
+            self.assertEqual(cmd[cmd.index("--permission-mode") + 1], perm, extra)
+            if disallowed is None:
+                self.assertNotIn("--disallowedTools", cmd, extra)
+            else:
+                self.assertEqual(cmd[cmd.index("--disallowedTools") + 1], disallowed, extra)
+
+    def test_claude_optional_flags_model_effort_add_dir(self):
+        d1, d2 = self.path("home"), self.path("extra")
+        code, res, _ = self.review("--reviewer", "claude", "--model", "claude-test", "--effort", "high",
+                                   "--add-dir", d1, "--add-dir", d2)
+        a = self.fake_call()["args"]
+        self.assertEqual((code, res["model"], res["effort"]), (0, "claude-test", "high"))
+        self.assertEqual(a[a.index("--model") + 1], "claude-test")
+        self.assertEqual(a[a.index("--effort") + 1], "high")
+        add_vals = [a[i + 1] for i, tok in enumerate(a) if tok == "--add-dir"]
+        self.assertEqual(add_vals, [d1, d2])
+
+    def test_claude_ping_ok_and_bad_reply(self):
+        code, res, _ = self.call("--ping", "--reviewer", "claude")
+        self.assertEqual((code, res["reviewer"], res["ping_ok"]), (0, "claude", True))
+        self.assertEqual(self.fake_call()["args"][self.fake_call()["args"].index("--effort") + 1], "low")
+
+        code, res, _ = self.call("--ping", "--reviewer", "claude", mode="badping", FAKE_REPLY="nope")
+        self.assertEqual((code, res["exit"], res["ping_ok"]), (1, 1, False))
+        self.assertIn("ping", res["error"])
+
+    def test_claude_failure_modes_and_missing_binary(self):
+        self.review("--reviewer", "claude")
+        code, res, _ = self.review("--reviewer", "claude", mode="is_error")
+        self.assertEqual((code, res["exit"]), (1, 1))
+        self.assertIn("rate limited", res["error"])
+        self.assertFalse(os.path.exists(self.path("r1.out.md")))
+        self.assertTrue(os.path.exists(self.path("r1.out.md.prev")))
+
+        code, res, _ = self.review("--reviewer", "claude", mode="empty")
+        self.assertEqual(code, 1)
+        self.assertIn("비어", res["error"])
+
+        code, res, _ = self.review("--reviewer", "claude", mode="badjson")
+        self.assertEqual(code, 1)
+        self.assertIn("JSON", res["error"])
+
+        code, res, _ = self.review("--reviewer", "claude", mode="fail")
+        self.assertEqual((code, res["exit"]), (4, 4))
+
+        code, res, _ = self.review("--reviewer", "claude", CLAUDE_BIN=self.path("no-claude"))
+        self.assertEqual(code, 127)
+        self.assertIn("찾지 못했어요", res["error"])
+
+    # antigravity 리뷰어
+    def test_antigravity_default_shape_dry_run_and_permissions(self):
+        for extra in ((), ("--web",)):
+            code, res, _ = self.review("--reviewer", "antigravity", "--dry-run", *extra)
+            self.assertEqual((code, res["reviewer"], res["web_search"], res["web_search_inherited"]),
+                             (0, "antigravity", "host-default", True), extra)
+            self.assertIn("--print=이 폴더를 리뷰해 줘.", res["cmd"])
+
+        code, res, _ = self.review("--reviewer", "antigravity", FAKE_CHECK_OUT=self.path("r1.out.md"))
+        rec = self.fake_call()
+        a = rec["args"]
+        self.assertEqual((code, res["exit"], res["reviewer"]), (0, 0, "antigravity"))
+        self.assertEqual(rec["cwd"], self.work)
+        self.assertEqual(rec["modes"], ["0o600", "0o600"])
+        self.assertEqual([self.mode_of("r1.out.md"), self.mode_of("r1.out.md.log")], ["0o600", "0o600"])
+        self.assertEqual(a[:8], ["--output-format", "json", "--sandbox", "--new-project",
+                                 "--mode", "plan", "--print-timeout", "1800s"])
+        self.assertEqual(a[-1], "--print=이 폴더를 리뷰해 줘.")
+        with open(res["out"], encoding="utf-8") as fh:
+            self.assertEqual(fh.read(), "## findings\n- agy ok\n")
+        with open(res["log"], encoding="utf-8") as fh:
+            self.assertIn("agy stderr info", fh.read())
+
+    def test_antigravity_optional_flags_sandbox_model_effort_add_dir(self):
+        d1, d2 = self.path("home"), self.path("extra")
+        code, res, _ = self.review("--reviewer", "antigravity", "--sandbox", "workspace-write",
+                                   "--model", "agy-pro", "--effort", "medium",
+                                   "--add-dir", d1, "--add-dir", d2, "--timeout-min", "0.02")
+        a = self.fake_call()["args"]
+        self.assertEqual((code, res["sandbox"]), (0, "workspace-write"))
+        self.assertEqual(a[a.index("--mode") + 1], "accept-edits")
+        self.assertEqual(a[a.index("--print-timeout") + 1], "2s")
+        self.assertEqual(a[a.index("--model") + 1], "agy-pro")
+        self.assertEqual(a[a.index("--effort") + 1], "medium")
+        add_vals = [a[i + 1] for i, tok in enumerate(a) if tok == "--add-dir"]
+        self.assertEqual(add_vals, [d1, d2])
+
+    def test_antigravity_ping_ok_and_bad_reply(self):
+        code, res, _ = self.call("--ping", "--reviewer", "antigravity")
+        self.assertEqual((code, res["reviewer"], res["ping_ok"]), (0, "antigravity", True))
+        self.assertEqual(self.fake_call()["args"][self.fake_call()["args"].index("--effort") + 1], "low")
+
+        code, res, _ = self.call("--ping", "--reviewer", "antigravity", mode="badping", FAKE_REPLY="wrong")
+        self.assertEqual((code, res["exit"], res["ping_ok"]), (1, 1, False))
+        self.assertIn("ping", res["error"])
+
+    def test_antigravity_failure_modes_and_missing_binary(self):
+        self.review("--reviewer", "antigravity")
+        code, res, _ = self.review("--reviewer", "antigravity", mode="status_error")
+        self.assertEqual((code, res["exit"]), (1, 1))
+        self.assertIn("quota exceeded", res["error"])
+        self.assertFalse(os.path.exists(self.path("r1.out.md")))
+        self.assertTrue(os.path.exists(self.path("r1.out.md.prev")))
+
+        code, res, _ = self.review("--reviewer", "antigravity", mode="empty")
+        self.assertEqual(code, 1)
+        self.assertIn("비어", res["error"])
+
+        code, res, _ = self.review("--reviewer", "antigravity", mode="badjson")
+        self.assertEqual(code, 1)
+        self.assertIn("JSON", res["error"])
+
+        code, res, _ = self.review("--reviewer", "antigravity", mode="fail")
+        self.assertEqual((code, res["exit"]), (5, 5))
+
+        code, res, _ = self.review("--reviewer", "antigravity", AGY_BIN=self.path("no-agy"))
+        self.assertEqual(code, 127)
+        self.assertIn("찾지 못했어요", res["error"])
+
+    def test_antigravity_rejects_huge_prompt(self):
+        self.write("r1.md", "a" * 100_001)
+        for extra in ((), ("--dry-run",)):
+            code, res, _ = self.review("--reviewer", "antigravity", *extra)
+            self.assertEqual((code, self.called()), (2, False), extra)
+            self.assertIn("antigravity", res["error"])
+            self.assertIn("codex|claude", res["error"])
+
+    def test_run_log_records_reviewer_for_all_reviewers(self):
+        log = self.path("logs", "all.jsonl")
+        for rev in ("codex", "claude", "antigravity"):
+            code, _, _ = self.review("--reviewer", rev, CODEX_REVIEW_LOG=log)
+            self.assertEqual(code, 0, rev)
+        with open(log, encoding="utf-8") as fh:
+            rows = [json.loads(line) for line in fh]
+        self.assertEqual([r["reviewer"] for r in rows], ["codex", "claude", "antigravity"])
+
+    def test_timeout_works_for_claude_and_antigravity(self):
+        for rev in ("claude", "antigravity"):
+            code, res, _ = self.review("--reviewer", rev, "--timeout-min", "0.02", mode="sleep")
+            self.assertEqual((code, res["reviewer"]), (124, rev))
+            self.assertIn("멈췄", res["error"])
 
 
 if __name__ == "__main__":
