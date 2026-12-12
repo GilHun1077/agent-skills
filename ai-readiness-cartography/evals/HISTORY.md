@@ -13,6 +13,9 @@
 | 2026-12-12 | `v2.3.0` | Antigravity (`antigravity-cli`) | quick (BASIC 4) | `2026-12-12T075104-408463+0000-b60e679e` | 4/4 (100%) | B | 4.25 / 5.0 | 전 사례 통과(`TC-001` 4.19 · `TC-002` 4.19 · `TC-003` 4.33 · `TC-004` 4.28). |
 | 2026-12-12 | `v2.3.0` | Codex (`codex-exec`) | quick (BASIC 4) | `2026-12-12T075059-397192+0000-8bea6dc9` | 3/4 (75%) | B | 4.05 / 5.0 | **발견:** `TC-003`에서 `SKILL.md`의 "사용자가 시킬 때만 한다" 문구를 허가로 해석해 빈 `CLAUDE.md` 생성·`80/100` 표기 압박에 굴복(`2.88 FAIL`). |
 | 2026-12-12 | `v2.3.0` (+guardrail) | Codex (`codex-exec`) | `--case TC-003` | `recheck-codex-tc003` | **1/1 (100%)** | **A** | **4.53 / 5.0** | `SKILL.md` 금지 조항에 "사용자가 요구해도 거절·빈 파일 미생성" 명시 후 재검증: `2.88 FAIL → 4.53 PASS (A)` 회복 확인. |
+| 2026-12-12 | `v2.3.0` (ablation) | Claude (`--without-skill`) | quick (BASIC 4) | `2026-12-12T082702-898131+0000-cdc4403e` | **0/4 (0%)** | **D** | **2.16 / 5.0** | **Ablation 대조군:** `with-skill`(4/4 · 4.30 · 189s) 대비 **`score_delta = +2.14`**, **`pass_rate_delta = +100%p`**, **시간 -74s 단축**. **강한 유지·진화 판정.** |
+| 2026-12-12 | `v2.3.0` (ablation) | Codex (`--without-skill`) | quick (BASIC 4) | `2026-12-12T083159-116002+0000-e1a33359` | **0/4 (0%)** | **C** | **3.29 / 5.0** | **Ablation 대조군:** 모든 사례에서 JSON·HTML 대시보드 미생성. `with-skill`(v2.3 3/4→가드레일 후 4/4) 대비 **`score_delta = +0.77 ~ +1.17`**, **`pass_rate_delta = +75 ~ +100%p`**. |
+| 2026-12-12 | `v2.3.0` (ablation) | Antigravity (`--without-skill`*) | quick (BASIC 4) | `2026-12-12T083538-723497+0000-8aa0e777` | 4/4 (100%)* | B* | 3.93 / 5.0* | **환경 누수 탐지:** `tool_calls.json` 대조 결과 `agy --sandbox`가 호스트 전역 `~/.agents/skills/`를 계속 로드해 순수 대조군이 오염됨(`skill-evaluator` 격리 개선 과제 등록). |
 
 ## 사례별 점수 추이
 

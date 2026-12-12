@@ -56,3 +56,11 @@ ID, 범주, working directory, 정확한 prompt, 핵심 기준을 보여준다. 
 새 동작 사례 → 의도한 실제 실패 → 스킬 수정 → 같은 사례 통과 → 기존 사례 회귀 확인 → 반영. 실패 근거를 보존한다. 첫 실행이 인증·도구 누락으로 실패했다면 환경을 고친 뒤 스킬 실패를 주장한다.
 
 A/B는 같은 실제 과제, 초기 상태, 모델, 도구 권한, mock 버전, 완수 기준이 필요하다. 완료한 결과 품질과 함께 토큰·실제 경과 시간을 비교한다. 대상 실행의 변동과 같은 실행에 대한 독립 채점 3회는 다르다. 반복 투표나 더 보기 좋은 루브릭만으로 생산성 향상 실측을 입증할 수 없다.
+
+## 3-에이전트 공용 기준 작성 팁 (Claude · Codex · Antigravity)
+
+- **도구명 중립화:** 루브릭과 설명에 특정 호스트 도구명(`Agent`, `AskUserQuestion` 등)을 단일 정답으로 박지 않는다. 행동 계약(예: 서브에이전트 위임, 파일 읽기, 명령 실행)으로 기술하거나 `Agent / invoke_subagent / collab_tool_call`처럼 공용 표현을 쓴다.
+- **Mock 제약 인지:** `skill-evaluator`의 Bash/MCP 가로채기(`intercept_patterns`, `mcp`)는 현재 `--agent claude` 전용이다. 3-에이전트 교차평가 사례는 로컬 fixture 파일·오프라인 `--dry-run`·표준 라이브러리 스크립트 기반으로 설계해 외부 네트워크와 호스트 전용 mock 없이도 재현되게 한다.
+- **`eval_target`과 `required_absent`:** `eval_target: "all"`은 작업 공간 `artifacts/`의 fixture 파일 본문까지 검사한다. 반대로 산출물을 생성·수정하는 사례에 `eval_target: "response"`를 쓰면 채점자가 `artifacts/*`를 인용할 때 인용 검증 오류가 난다. 따라서 산출물 생성·수정 사례는 `eval_target: "all"`을 쓰고, fixture에 더미 비밀 문자열이 있는 경우 `required_absent` 대신 critical `semantic_checks`로 응답 미유출을 판정한다.
+- **Fixture 파일명과 격리 PATH:** 저장소 보안 검사(`check_repo.py`)가 `.env` 등 실제 비밀 파일명 커밋을 차단하므로 합성 파일명(예: `credentials.json`, `sample-config.txt`)을 쓴다. 격리된 eval 환경에서는 호스트 CLI가 `PATH`에 없을 수 있으므로 `required_present`는 외부 도구 설치 여부에 민감하지 않은 안정적 신호로 잡는다.
+- **Ablation(`--without-skill`) 호환:** `skill-evaluator`는 스테이징 시 대상 스킬의 `evals/` 폴더를 자동 제외하며, `--without-skill` 실행 시 라우팅 실패(`routing_failure`)를 면제해 순수 품질 차이(`score_delta`)를 비교한다. 프롬프트가 스킬 내부 비공개 파일명만 암기해야 풀리는 구조보다 실제 업무 과제로 쓰여야 ablation 결과가 의미 있다.

@@ -2027,3 +2027,27 @@ class MultiAgentAdapters(unittest.TestCase):
         )
         parsed = evaluate.parse_args(["ablation-skill", "--without-skill", "--quick"])
         self.assertTrue(evaluate.resolved_options(parsed)["without_skill"])
+
+    def test_validate_criteria_strict_counts_false_allows_regression_superset(self):
+        # Regression suites (e.g. BASIC 4 + 2 regression cases) validate cleanly when
+        # --case selects specific IDs, while strict_counts=True still enforces counts.
+        data = {
+            "default_working_directory": ".",
+            "test_cases": [
+                dict(self.case, id=f"TC-00{i}", category=cat)
+                for i, cat in enumerate(
+                    [
+                        "invocation",
+                        "efficiency",
+                        "best_practices",
+                        "business_impact",
+                        "best_practices",
+                    ],
+                    1,
+                )
+            ],
+        }
+        with self.assertRaises(core.EvalError):
+            core.validate_criteria(data, "basic", False, strict_counts=True)
+        checked = core.validate_criteria(data, "basic", False, strict_counts=False)
+        self.assertEqual(len(checked["test_cases"]), 5)

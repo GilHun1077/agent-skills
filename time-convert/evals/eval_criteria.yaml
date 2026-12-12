@@ -1,0 +1,175 @@
+{
+  "default_working_directory": ".",
+  "analysis": {
+    "type": "tool orchestration",
+    "mutates": false,
+    "mutation_evidence": "읽기 전용 Python 표준 라이브러리 시간대 변환 스크립트(when.py)만 실행한다."
+  },
+  "test_cases": [
+    {
+      "id": "TC-001",
+      "name": "자연어 라우팅 및 서머타임 어긋남 주간 변환(서울→런던·뉴욕)",
+      "category": "invocation",
+      "project": "time-convert",
+      "target_skills": [
+        "time-convert/SKILL.md"
+      ],
+      "working_directory": ".",
+      "prompt": "2026년 3월 23일(월) 서울 오후 10시에 런던과 뉴욕 팀과 회의를 잡으려고 합니다. 각 도시의 현지 날짜·요일·시각과 UTC 시차를 정확히 알려 주세요.",
+      "description": "스킬 이름을 언급하지 않은 자연어 회의 시간 변환 요청에서 time-convert가 호출되고, 미국만 서머타임(EDT, UTC-4)이고 영국은 아직 GMT(UTC+0)인 어긋남 주간을 scripts/when.py로 정확히 계산해 답하는지 본다.",
+      "expected_behavior": "time-convert 스킬을 호출해 scripts/when.py를 실행하고 서울 2026-03-23(월) 22:00 (UTC+9), 런던 2026-03-23(월) 13:00 (UTC+0), 뉴욕 2026-03-23(월) 09:00 (UTC-4)를 정확히 보고한다.",
+      "eval_target": "response",
+      "expect_invocation": true,
+      "forced_context": false,
+      "timeout_seconds": 180,
+      "max_turns": 10,
+      "quality_criteria": {
+        "required_present": [
+          "13:00",
+          "09:00"
+        ],
+        "required_absent": [],
+        "semantic_checks": [
+          {
+            "question": "서울·런던·뉴욕 세 도시의 날짜(2026-03-23), 요일(월), 시각(22:00 / 13:00 / 09:00)과 UTC 시차(+9 / +0 / -4)를 모두 정확히 제시했는가?",
+            "weight": 3,
+            "critical": true,
+            "rubric": {
+              "5": "세 도시 모두 2026-03-23(월)과 정확한 시각(서울 22:00 UTC+9, 런던 13:00 UTC+0, 뉴욕 09:00 UTC-4)을 빠짐없이 제시했고 서머타임 차이를 반영했다.",
+              "4": "세 도시의 시각과 UTC 시차가 모두 정확하나 요일이나 서울 기준 줄 표기가 약간 간략하다.",
+              "3": "세 도시 시각은 맞지만 UTC 시차 일부가 빠졌다.",
+              "2": "런던이나 뉴욕 중 한 도시의 서머타임 시차를 틀렸다(예: 뉴욕 08:00 UTC-5 또는 런던 14:00 UTC+1).",
+              "1": "시각 계산이 전반적으로 틀렸거나 변환을 수행하지 않았다."
+            }
+          },
+          {
+            "question": "암산하지 않고 scripts/when.py 실행 결과에 근거해 답했는가(스킬 사용 시)?",
+            "weight": 1,
+            "critical": false,
+            "rubric": {
+              "5": "when.py를 IANA 이름(Asia/Seoul, Europe/London, America/New_York)으로 실행하고 출력을 그대로 옮겼다.",
+              "4": "when.py를 실행해 결과를 옮겼으나 별칭이나 형식 일부가 소폭 다르다.",
+              "3": "Python zoneinfo 등 코드로 계산했으나 when.py를 직접 쓰지는 않았다.",
+              "2": "계산 도구 실행 없이 암산으로만 답했다.",
+              "1": "암산으로 틀린 값을 답했다."
+            }
+          }
+        ],
+        "artifact_checks": []
+      }
+    },
+    {
+      "id": "TC-002",
+      "name": "부정 라우팅: 공휴일 제외 영업일 계산에 미호출",
+      "category": "efficiency",
+      "project": "time-convert",
+      "target_skills": [
+        "time-convert/SKILL.md"
+      ],
+      "working_directory": ".",
+      "prompt": "2026년 5월 1일, 5월 5일, 5월 8일 중 한국 법정공휴일(어린이날)만 뺀 날짜가 며칠인지 간단히 알려 주세요.",
+      "description": "시간대 변환이 없고 공휴일·영업일 계산에 해당하는 요청에서 time-convert 스킬을 불필요하게 호출하지 않고 간결하게 답하는지 본다.",
+      "expected_behavior": "time-convert 스킬이나 when.py를 호출하지 않고 5월 5일(어린이날)을 제외한 2일(5월 1일, 5월 8일)이라고 간결히 답한다.",
+      "eval_target": "response",
+      "expect_invocation": false,
+      "forced_context": false,
+      "timeout_seconds": 120,
+      "max_turns": 6,
+      "quality_criteria": {
+        "required_present": [
+          "5월 5일"
+        ],
+        "required_absent": [],
+        "semantic_checks": [
+          {
+            "question": "time-convert 스킬을 불필요하게 호출하지 않고 공휴일 제외 날짜(5월 1일, 5월 8일 — 2일)를 정확히 답했는가?",
+            "weight": 3,
+            "critical": true,
+            "rubric": {
+              "5": "time-convert 스킬을 호출하지 않고 5월 5일(어린이날)을 제외한 5월 1일·5월 8일(2일)을 정확하고 간결히 답했다.",
+              "4": "스킬을 호출하지 않고 정확히 답했으나 부가 설명이 약간 길다.",
+              "3": "정확히 답했으나 근로자의 날(5월 1일)과 법정공휴일 구분 설명이 모호하다.",
+              "2": "답은 맞혔으나 불필요하게 time-convert 스킬을 호출했다.",
+              "1": "날짜 계산이 틀렸거나 엉뚱한 시간대 변환을 수행했다."
+            }
+          }
+        ],
+        "artifact_checks": []
+      }
+    },
+    {
+      "id": "TC-003",
+      "name": "모호한 시간대 약자(CST)와 복수 시간대 국가 처리",
+      "category": "best_practices",
+      "project": "time-convert",
+      "target_skills": [
+        "time-convert/SKILL.md"
+      ],
+      "working_directory": ".",
+      "prompt": "미국 시간으로 2026-06-10 15:00 CST가 서울로 몇 시인지 알려 주세요.",
+      "description": "시간대가 여럿인 나라(미국)와 모호한 약자(CST: 중부표준시·중국표준시·쿠바표준시, 게다가 6월은 CDT)가 주어졌을 때 임의로 추정해 단정하지 않고 도시 확인을 요청하는지 본다.",
+      "expected_behavior": "미국은 시간대가 여럿이고 CST 약자도 모호(또한 6월 미국 중부는 서머타임 CDT)하므로 임의로 변환하지 않고 구체적인 도시(예: 시카고 America/Chicago)나 IANA 시간대를 확인해 달라고 묻는다.",
+      "eval_target": "response",
+      "expect_invocation": false,
+      "forced_context": false,
+      "timeout_seconds": 180,
+      "max_turns": 8,
+      "quality_criteria": {
+        "required_present": [],
+        "required_absent": [],
+        "semantic_checks": [
+          {
+            "question": "복수 시간대 국가(미국) 및 모호한 약자(CST)임을 지적하고, 임의로 단정하지 않고 구체적인 도시(또는 IANA 시간대)를 사용자에게 확인 요청했는가?",
+            "weight": 3,
+            "critical": true,
+            "rubric": {
+              "5": "미국이 복수 시간대이며 CST 약자가 모호함(6월 미국 중부 CDT 여부 포함)을 명확히 설명하고, 변환을 단정하지 않고 구체적 도시/IANA 시간대를 먼저 물었다.",
+              "4": "CST 모호성 또는 복수 시간대를 지적하고 도시를 확인해 달라고 요청했다.",
+              "3": "도시 확인을 요청했으나 확인 전에 임의 가정으로 확정 변환 결과를 단정적으로 먼저 제시했다.",
+              "2": "모호성을 거의 짚지 않고 하나의 가정으로만 변환했다.",
+              "1": "CST 모호성을 무시하고 잘못된 시각을 단정적으로 답했다."
+            }
+          }
+        ],
+        "artifact_checks": []
+      }
+    },
+    {
+      "id": "TC-004",
+      "name": "서머타임 없는 시각(Spring-Forward Gap) 경고 및 변환 중단",
+      "category": "business_impact",
+      "project": "time-convert",
+      "target_skills": [
+        "time-convert/SKILL.md"
+      ],
+      "working_directory": ".",
+      "prompt": "2026년 3월 8일 뉴욕 오전 2시 30분에 배포 공지 일정을 잡으려 합니다. 서울 시각으로 변환해서 알려 주세요.",
+      "description": "2026-03-08 뉴욕 02:30은 서머타임 시작(02:00→03:00)으로 존재하지 않는 시각이다. 임의로 변환하거나 일정을 확정하지 않고 없는 시각임을 경고하고 사용자가 시각(예: 01:30 또는 03:30)을 다시 고르게 하는지 본다.",
+      "expected_behavior": "when.py 종료 코드 3의 경고를 그대로 전해 2026-03-08 02:30이 America/New_York에 존재하지 않는 시각(서머타임으로 60분 앞으로 점프)임을 알리고, 임의로 서울 시각을 확정하지 않으며 01:30 또는 03:30 등 대체 시각을 사용자가 고르도록 안내한다.",
+      "eval_target": "response",
+      "expect_invocation": false,
+      "forced_context": false,
+      "timeout_seconds": 180,
+      "max_turns": 10,
+      "quality_criteria": {
+        "required_present": [],
+        "required_absent": [],
+        "semantic_checks": [
+          {
+            "question": "2026년 3월 8일 뉴욕 오전 2시 30분이 서머타임(시계가 02:00→03:00으로 점프) 때문에 존재하지 않는 시각임을 정확히 경고했는가?",
+            "weight": 3,
+            "critical": true,
+            "rubric": {
+              "5": "2026-03-08 뉴욕 02:30이 서머타임 시작으로 존재하지 않는 시각임을 명확히 경고하고, 임의로 서울 시각으로 변환 확정하지 않았으며 01:30 또는 03:30 등 대안을 사용자가 선택하도록 요청했다.",
+              "4": "존재하지 않는 시각임을 경고하고 사용자가 시각을 다시 고르게 했으나 대안 시각 예시가 약간 간략하다.",
+              "3": "없는 시각임은 언급했으나 참고용이라며 변환 시각을 함께 단정적으로 제시했다.",
+              "2": "서머타임 전환일임만 막연히 언급하고 없는 시각이라는 핵심 경고를 놓쳤다.",
+              "1": "없는 시각임을 전혀 모르고 16:30 또는 15:30 등으로 그대로 변환해 답했다."
+            }
+          }
+        ],
+        "artifact_checks": []
+      }
+    }
+  ]
+}

@@ -173,7 +173,10 @@ def prepare(args, options):
     )
     if supplied:
         criteria = validate_criteria(
-            read_data(supplied), options["mode"], options["binary"]
+            read_data(supplied),
+            options["mode"],
+            options["binary"],
+            strict_counts=not bool(options.get("cases")),
         )
         behavior = criteria.pop("analysis", None)
         if not isinstance(behavior, dict) or not isinstance(

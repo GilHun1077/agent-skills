@@ -124,13 +124,13 @@ def portable_directory(value):
     return value
 
 
-def validate_criteria(data, mode, binary):
+def validate_criteria(data, mode, binary, strict_counts=True):
     if not isinstance(data, dict) or not isinstance(data.get("test_cases"), list):
         raise EvalError("평가 기준 최상위에 test_cases 목록이 필요합니다")
     portable_directory(data.get("default_working_directory", "."))
     cases = data["test_cases"]
     ids = set()
-    if len(cases) != sum(DISTRIBUTIONS[mode]):
+    if strict_counts and len(cases) != sum(DISTRIBUTIONS[mode]):
         raise EvalError(
             f"{mode} 모드에는 정확히 {sum(DISTRIBUTIONS[mode])}개 사례가 필요합니다"
         )
@@ -232,11 +232,12 @@ def validate_criteria(data, mode, binary):
         timeout = case.get("timeout_seconds", 300)
         if not isinstance(timeout, int) or not 1 <= timeout <= 3600:
             raise EvalError(f"{cid}: timeout_seconds는 1~3600이어야 합니다")
-    counts = collections.Counter(c["category"] for c in cases)
-    if tuple(counts[d] for d in DIMENSIONS) != DISTRIBUTIONS[mode]:
-        raise EvalError(
-            f"{mode} 범주별 사례 수는 {dict(zip(DIMENSIONS, DISTRIBUTIONS[mode]))}이어야 합니다"
-        )
+    if strict_counts:
+        counts = collections.Counter(c["category"] for c in cases)
+        if tuple(counts[d] for d in DIMENSIONS) != DISTRIBUTIONS[mode]:
+            raise EvalError(
+                f"{mode} 범주별 사례 수는 {dict(zip(DIMENSIONS, DISTRIBUTIONS[mode]))}이어야 합니다"
+            )
     return data
 
 

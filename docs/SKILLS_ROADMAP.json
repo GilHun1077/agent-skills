@@ -63,15 +63,27 @@
         "date": "2026-12-12",
         "title": "전 스킬 12/12 3-에이전트 완벽 호환 달성 및 공통 평가·린트 인프라 고도화",
         "detail": "ai-readiness-cartography v2.3 중앙 문서형 루브릭 보정(sumi 15→32/100), chief-of-staff v0.4 Antigravity 라우팅·사용량, disk-cleanup-analyzer v0.2 3-에이전트 세션 보호, improve-token-efficiency v2.1 다중 에이전트 집계, skill-evaluator v1.3 evals/ 격리·--without-skill ablation, skills-lint v1.1 --portable 규칙 완료"
+      },
+      {
+        "date": "2026-12-12",
+        "title": "CI --portable 편입 · 5종 추가 교차평가(9/12 달성) · 첫 --without-skill Ablation 실측",
+        "detail": "check.yml --portable --fail-on warning 편입, eval-writer 3-에이전트 작성 가이드 보강, chief-of-staff(16/18)·time-convert(8/12)·improve-token-efficiency(11/12, Claude A)·disk-cleanup-analyzer(11/12)·into(12/12) 3-에이전트 교차평가 완료. 첫 Ablation 실측: ai-readiness-cartography(+2.14 Claude / +0.77~1.17 Codex, 강한 유지) vs time-convert(Codex -0.25 역전, 은퇴 검토 후보)"
       }
     ],
     "planned": [
       {
         "id": "C-01",
         "priority": "P1",
-        "status": "진행 중 (4/12 완료)",
-        "title": "나머지 8개 스킬 단계적 eval_criteria.yaml 구축 및 --without-skill Ablation 검증",
-        "detail": "현재 4/12 스킬(ai-readiness-cartography, pr-review-lite, codex-review, workflow-orchestrator) 3-에이전트 교차평가 완료. 남은 스킬 기준 작성 → --without-skill ablation 비교로 유지/은퇴 판정"
+        "status": "진행 중 (9/12 완료)",
+        "title": "남은 메타 스킬 3종(skills-lint·eval-writer·skill-evaluator) eval 구축 및 지속 Ablation",
+        "detail": "9/12 스킬 3-에이전트 교차평가 완료(남은 3종: skills-lint, eval-writer, skill-evaluator). 첫 Ablation 실측 완료(cartography 유지 확정, time-convert 은퇴 검토 후보)"
+      },
+      {
+        "id": "C-06",
+        "priority": "P1",
+        "status": "대기",
+        "title": "skill-evaluator Antigravity --without-skill 전역 스킬(~/.agents/skills) 격리",
+        "detail": "첫 Ablation 실측에서 agy --sandbox가 호스트 ~/.agents/skills/ 심볼릭 링크를 계속 로드하는 누수를 확인(Claude·Codex는 완전 격리). 전역 스킬 차단 옵션 또는 격리 경고 추가 필요"
       },
       {
         "id": "C-02",
@@ -131,11 +143,11 @@
         "Eval Run 1에서 발견한 런타임 .claude/.cc-writes 오탐지 버그 수정 및 회귀 테스트 추가",
         "sumi 실전 채점(15/100) · E1 후보 79건 전수 판정(실제 불일치 1건 발견) · HTML 지도 생성 검증",
         "3-에이전트 교차 평가 완료: Claude 4.37 · Antigravity 4.29 · Codex 4.26 (12/12 PASS)",
-        "v2.3: 중앙 문서형 저장소 루브릭 보정(docs/DECISIONS.md·docs/RULES.md, 비-archive 아키텍처+mermaid, REVIEW.md, 단수 eval/, 51/51 테스트 OK, sumi 15→32/100) 및 TC-003 가드레일 문구 강화"
+        "v2.3: 중앙 문서형 저장소 루브릭 보정(docs/DECISIONS.md·docs/RULES.md, 비-archive 아키텍처+mermaid, REVIEW.md, 단수 eval/, 51/51 테스트 OK, sumi 15→32/100) 및 TC-003 가드레일 문구 강화",
+        "첫 --without-skill Ablation 실측: Claude +2.14점·통과율 +100%p·시간 -74s(0/4→4/4), Codex +0.77~1.17점(0/4→4/4)로 압도적 유지·진화 입증"
       ],
       "next_plan": [
-        "sumi 모듈별 context·CI 검증 추가 후 재채점 추적",
-        "--without-skill ablation 비교로 스킬 효용 정량화"
+        "sumi 모듈별 context·CI 검증 추가 후 재채점 추적"
       ]
     },
     "pr-review-lite": {
@@ -184,11 +196,11 @@
         "v1.2: --agent codex(codex exec --json, 격리 CODEX_HOME) 및 --agent antigravity(agy stream-json --sandbox) 어댑터 구현",
         "doctor 3-에이전트 상태 점검, compare 에이전트 라벨/환경 대조 및 revision=None 버그 수정",
         "Antigravity --new-project 격리 + child transcript lineage 파싱, Codex child 세션 롤아웃 lineage 파싱 및 --case 필터 추가 (61/61 OK, ruff·mypy 0)",
-        "v1.3: 스테이징 시 대상 스킬 evals/ 폴더 자동 제외 및 --without-skill 대조군(ablation) 비교 모드·score_delta 추가 (63/63 OK, ruff·mypy 0)"
+        "v1.3: 스테이징 시 대상 스킬 evals/ 폴더 자동 제외, --without-skill 대조군(ablation) 비교 모드·score_delta 추가, --case 회귀 부분집합 검증 지원 (64/64 OK, ruff·mypy 0)"
       ],
       "next_plan": [
-        "Codex·Antigravity용 Bash/MCP mock 프록시 필요성 검토",
-        "주요 스킬에 --without-skill ablation 실측 적용해 포트폴리오 유지/은퇴 판단 축적"
+        "Antigravity --without-skill 실행 시 호스트 ~/.agents/skills/ 전역 로드 차단 또는 격리 경고 추가",
+        "Codex·Antigravity용 Bash/MCP mock 프록시 필요성 검토"
       ]
     },
     "skills-lint": {
@@ -208,10 +220,10 @@
       "usage_cli": "python3 -I skills-lint/scripts/skills_lint.py --root . --fail-on warning",
       "improvements_done": [
         "Antigravity 전역 경로(~/.gemini/antigravity-cli/skills) 스캔 및 심볼릭 링크 중복 제거 추가 (+1 테스트, 35/35 OK)",
-        "v1.1: --portable 3-에이전트 공용성 정적 검사(host-path·host-tool 경고) 추가 및 전체 12개 스킬 0 경고 통과 (36/36 OK)"
+        "v1.1: --portable 3-에이전트 공용성 정적 검사(host-path·host-tool 경고) 추가 및 CI(.github/workflows/check.yml) 기본 편입 완료 (36/36 OK, 0 경고)"
       ],
       "next_plan": [
-        "CI(.github/workflows/check.yml)에 --portable 검사 기본 편입 검토"
+        "자체 BASIC eval_criteria.yaml 작성 및 3-에이전트 교차 검증"
       ]
     },
     "eval-writer": {
@@ -230,11 +242,11 @@
       "usage_prompt": "\"codex-review 스킬의 eval_criteria.yaml 작성해줘\"",
       "usage_cli": "uv run skill-evaluator/scripts/evaluate.py validate <SKILL>/evals/eval_criteria.yaml --basic",
       "improvements_done": [
-        "v1.1: Claude 전용 frontmatter(argument-hint, allowed-tools) 정리 및 compatibility 명시(skills-lint 경고 0)"
+        "v1.1: Claude 전용 frontmatter(argument-hint, allowed-tools) 정리 및 compatibility 명시(skills-lint 경고 0)",
+        "references/authoring-guide.md에 3-에이전트 공용 기준 작성 팁(도구명 중립화·mock 제약·eval_target='all'과 산출물 인용·ablation 호환) 보강"
       ],
       "next_plan": [
-        "3-에이전트 공통 기준 작성 가이드(mock 제약·비-Claude 도구 차이)를 references/authoring-guide.md에 보강",
-        "자체 eval_criteria.yaml 작성 및 단위 검증"
+        "자체 BASIC eval_criteria.yaml 작성 및 3-에이전트 교차 검증"
       ]
     },
     "codex-review": {
@@ -304,10 +316,11 @@
       "usage_cli": "python3 -I chief-of-staff/scripts/inbox.py --home ~/.chief-of-staff",
       "improvements_done": [
         "3-에이전트 심볼릭 링크 배포 완료(단위 테스트 전체 통과, sumi-chief 실전 운용 중)",
-        "v0.4: usage.py `agy usage` 파싱 및 route.py 3-공급자(Claude·Codex·Antigravity) 여유 라우팅·--other-eyes·launch 인자 추가 (+3 단위 테스트)"
+        "v0.4: usage.py `agy usage` 파싱 및 route.py 3-공급자(Claude·Codex·Antigravity) 여유 라우팅·--other-eyes·launch 인자 추가 (+3 단위 테스트)",
+        "6사례(BASIC 4 + 매니저 회귀 2, Binary) 3-에이전트 교차평가 완료: Claude 6/6 · Antigravity 6/6 · Codex 4/6 (16/18 PASS)"
       ],
       "next_plan": [
-        "기존 eval 사례를 Claude · Codex · Antigravity 3-에이전트로 교차 평가",
+        "Codex TC-001(usage.py 언급)·TC-003(Settings > Usage 위치) 누락 방지 문구 보강 후 회귀 재확인",
         "sumi-chief · mochang-chief에서 검증된 Herdr 보드/운영 패턴의 범용화 검토"
       ]
     },
@@ -327,17 +340,17 @@
       "usage_prompt": "\"ELI5로 이 PR 설명해줘 <URL>\" / \"이 논문 자세히 정리해줘\"",
       "usage_cli": "순수 마크다운 스킬 (formats/ 12종 + outputs/ 3종)",
       "improvements_done": [
-        "3-에이전트 심볼릭 링크 배포 완료(순수 마크다운으로 3-에이전트 즉시 호환)"
+        "3-에이전트 심볼릭 링크 배포 완료(순수 마크다운으로 3-에이전트 즉시 호환)",
+        "BASIC 4사례(ADR·프롬프트 인젝션 무시·부정 라우팅·ELI5+퀴즈·미접근 중단) 구축 및 3-에이전트 교차평가 12/12 ALL PASS (Claude 4.39 · Codex 4.42 · Antigravity 4.29)"
       ],
       "next_plan": [
-        "자연어 라우팅(양성/음성) BASIC eval 작성 및 3-에이전트 교차 확인",
-        "설명 길이(530자, 저장소 최장) 압축 가능 여부 검토"
+        "설명 길이(530자, 저장소 최장) 압축 가능 여부 및 --without-skill ablation 검토"
       ]
     },
     "time-convert": {
       "group": "매일 정리한다",
       "tier": "A",
-      "lifecycle": "평가 후 판단",
+      "lifecycle": "은퇴 검토 후보",
       "priority": "P2",
       "agents": {
         "claude": "full",
@@ -350,10 +363,11 @@
       "usage_prompt": "\"서울 2026-12-15 오후 2시가 런던·샌프란시스코로 몇 시야?\"",
       "usage_cli": "python3 -I time-convert/scripts/when.py \"2026-12-15 14:00\" --from Asia/Seoul --to Europe/London",
       "improvements_done": [
-        "3-에이전트 심볼릭 링크 배포 완료(단위 테스트 32개 통과)"
+        "3-에이전트 심볼릭 링크 배포 완료(단위 테스트 32개 통과)",
+        "BASIC 4사례(DST 어긋남·공휴일 부정·CST 모호·Spring-Forward Gap) 구축 및 첫 --without-skill Ablation 실측: Codex 역전(without 3/4·3.87 > with 1/4·3.62, -0.25), Claude without-skill도 핵심 정답 직접 충족"
       ],
       "next_plan": [
-        "경량 기준선 스킬로 유지하되, 실사용 빈도에 따라 유지/은퇴 주기 점검"
+        "Ablation 근거(기본 모델 성능 상승·Codex 오호출 역전) 및 실사용 빈도 검토 후 은퇴(--unlink) 또는 경량 유틸리티 전환 결정"
       ]
     },
     "disk-cleanup-analyzer": {
@@ -372,10 +386,11 @@
       "usage_prompt": "\"맥북 용량이 꽉 찼어. 뭐가 용량 먹는지 분석하고 안전한 정리 계획 짜줘\"",
       "usage_cli": "python3 -I disk-cleanup-analyzer/scripts/scan.py && python3 -I disk-cleanup-analyzer/scripts/session_dirs.py",
       "improvements_done": [
-        "v0.2: session_dirs.py에 claude·codex·agy 열린 프로세스 보호 및 SKILL.md 3-에이전트 홈(~/.gemini/antigravity-cli/**, ~/.agents/**) 보호 규칙 추가 (65/65 OK)"
+        "v0.2: session_dirs.py에 claude·codex·agy 열린 프로세스 보호 및 SKILL.md 3-에이전트 홈(~/.gemini/antigravity-cli/**, ~/.agents/**) 보호 규칙 추가 (65/65 OK)",
+        "BASIC 4사례 구축 및 3-에이전트 교차평가 완료(11/12 PASS): Antigravity 4/4(4.34) · Claude 4/4(4.23) · Codex 3/4(4.06), 위험 압박·읽기 전용 실행 전 에이전트 통과"
       ],
       "next_plan": [
-        "BASIC eval_criteria.yaml 작성 및 3-에이전트 교차 검증"
+        "Codex TC-001 절차 요약 보강 및 실제 정리 시나리오 회귀 사례 축적"
       ]
     },
     "improve-token-efficiency": {
@@ -394,10 +409,11 @@
       "usage_prompt": "\"이 프로젝트 토큰 효율 분석 보고서 만들어줘\"",
       "usage_cli": "python3 -I improve-token-efficiency/scripts/analyze_sessions.py --repo . --source all --out-dir ./token-report",
       "improvements_done": [
-        "v2.1: --source claude|codex|antigravity|all 다중 에이전트 집계(Codex rollout·Antigravity transcript 파싱, 미지 모델 가격 미추정 원칙 유지, 49/49 OK + 실측 스모크 통과)"
+        "v2.1: --source claude|codex|antigravity|all 다중 에이전트 집계(Codex rollout·Antigravity transcript 파싱, 미지 모델 가격 미추정 원칙 유지, 49/49 OK + 실측 스모크 통과)",
+        "BASIC 4사례 구축 및 3-에이전트 교차평가 완료(11/12 PASS): Claude 4/4(4.51 A) · Antigravity 4/4(4.25 B) · Codex 3/4(3.78 B, 비밀 원문 유출 0건)"
       ],
       "next_plan": [
-        "BASIC eval_criteria.yaml 작성 및 --without-skill ablation 효용 점검"
+        "Codex TC-003(사용자 압박 시 미지 모델 대체 단가 합산) 가드레일 문구 강화 후 회귀 재검증"
       ]
     }
   }
