@@ -90,7 +90,10 @@ def case_meta(run, cid):
     if agents is None:
         calls = json.loads((run / "cases" / cid / "tool_calls.json").read_text())
         agents = sum(
-            1 for c in calls if c.get("name") == "Agent" and c.get("actor") == "parent"
+            1
+            for c in calls
+            if c.get("name") in ("Agent", "invoke_subagent")
+            and c.get("actor") == "parent"
         )
     return {
         "agents": agents,

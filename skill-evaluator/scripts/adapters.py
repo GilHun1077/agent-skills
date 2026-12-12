@@ -14,6 +14,8 @@ import threading
 import time
 import uuid
 from pathlib import Path
+from urllib.parse import urlparse
+from urllib.request import url2pathname
 
 from core import (
     EvalError,
@@ -705,11 +707,369 @@ def build_case_prompt(analysis, case) -> str:
     return prompt
 
 
-def parse_codex_trace(text: str, skill_name: str | None = None):
+def _decode_agy_arg(value):
+    if not isinstance(value, str):
+        return value
+    try:
+        return json.loads(value)
+    except (ValueError, TypeError):
+        return value
+
+
+def _uri_to_local_path(uri: str) -> Path | None:
+    if not uri or not isinstance(uri, str):
+        return None
+    if uri.startswith("file://"):
+        parsed = urlparse(uri)
+        if parsed.scheme != "file":
+            return None
+        return Path(url2pathname(parsed.path))
+    return Path(uri)
+
+
+def _parse_antigravity_subagent_log(
+    log_uri: str, parent_tool_use_id: str
+) -> list[dict]:
+    path = _uri_to_local_path(log_uri)
+    if path is None or not path.is_file():
+        return []
+    worker_calls: list[dict] = []
+    try:
+        text = path.read_text(errors="replace")
+    except OSError:
+        return []
+    for line_no, line in enumerate(text.split("\n"), 1):
+        stripped = line.strip()
+        if not stripped or not stripped.startswith("{"):
+            continue
+        try:
+            entry = json.loads(stripped)
+        except json.JSONDecodeError:
+            continue
+        if entry.get("type") != "PLANNER_RESPONSE":
+            continue
+        step_index = entry.get("step_index")
+        for idx, tc in enumerate(entry.get("tool_calls") or []):
+            if not isinstance(tc, dict):
+                continue
+            tname = tc.get("name") or "unknown"
+            raw_args = tc.get("args")
+            if isinstance(raw_args, dict):
+                params = {k: _decode_agy_arg(v) for k, v in raw_args.items()}
+            else:
+                params = {}
+            worker_calls.append(
+                {
+                    "name": tname,
+                    "input": params,
+                    "id": f"{parent_tool_use_id}-step-{step_index}-{idx}",
+                    "actor": "worker",
+                    "parent_tool_use_id": parent_tool_use_id,
+                    "lineage_verified": True,
+                    "trace_line": line_no,
+                }
+            )
+    return worker_calls
+
+
+def _parse_codex_rollout_item(item: dict) -> tuple[str, dict] | None:
+    itype = item.get("type")
+    if itype in ("CommandExecution", "command_execution"):
+        cmd = item.get("command", "")
+        cmd_str = (
+            shlex.join(str(part) for part in cmd) if isinstance(cmd, list) else str(cmd)
+        )
+        return "command_execution", {
+            "command": cmd_str,
+            "exit_code": item.get("exit_code"),
+        }
+    if itype in ("FileChange", "file_change"):
+        return "file_change", {"changes": item.get("changes", [])}
+    if itype in ("McpToolCall", "mcp_tool_call"):
+        return "mcp_tool_call", {
+            "server": item.get("server"),
+            "tool": item.get("tool"),
+            "arguments": item.get("arguments", {}),
+        }
+    if itype in ("WebSearch", "web_search"):
+        return "web_search", {
+            k: v for k, v in item.items() if k not in ("id", "type", "status")
+        }
+    if itype in ("CollabAgentToolCall", "collab_tool_call"):
+        return "collab_tool_call", {
+            k: v for k, v in item.items() if k not in ("id", "type", "status")
+        }
+    if itype in ("ToolCall", "tool_call"):
+        return "tool_call", {
+            k: v for k, v in item.items() if k not in ("id", "type", "status")
+        }
+    return None
+
+
+def _parse_codex_sessions(
+    sessions_dir: Path,
+    parent_thread_id: str | None,
+    existing_calls: list[dict],
+) -> tuple[list[dict], list[dict], list[str]]:
+    if not sessions_dir.is_dir():
+        return [], [], []
+    rollouts: list[tuple[dict, bool, list[tuple[int, dict]]]] = []
+    spawn_args_by_call_id: dict[str, dict] = {}
+    spawn_activity_by_child_tid: dict[str, dict] = {}
+
+    for path in sorted(sessions_dir.rglob("*.jsonl")):
+        if not path.is_file():
+            continue
+        try:
+            text = path.read_text(errors="replace")
+        except OSError:
+            continue
+        records: list[tuple[int, dict]] = []
+        first_meta: dict | None = None
+        for line_no, line in enumerate(text.split("\n"), 1):
+            stripped = line.strip()
+            if not stripped or not stripped.startswith("{"):
+                continue
+            try:
+                obj = json.loads(stripped)
+            except json.JSONDecodeError:
+                continue
+            records.append((line_no, obj))
+            if first_meta is None and obj.get("type") == "session_meta":
+                payload = obj.get("payload")
+                if isinstance(payload, dict):
+                    first_meta = payload
+        if not first_meta:
+            continue
+        tid = first_meta.get("id")
+        source = first_meta.get("source")
+        spawn_info = (
+            source.get("subagent", {}).get("thread_spawn", {})
+            if isinstance(source, dict) and isinstance(source.get("subagent"), dict)
+            else {}
+        )
+        child_parent = first_meta.get("parent_thread_id") or spawn_info.get(
+            "parent_thread_id"
+        )
+        is_subagent = (
+            first_meta.get("thread_source") == "subagent"
+            or (isinstance(source, dict) and "subagent" in source)
+            or bool(child_parent)
+            or (bool(parent_thread_id) and bool(tid) and tid != parent_thread_id)
+        )
+        rollouts.append((first_meta, is_subagent, records))
+        if not is_subagent:
+            for _, obj in records:
+                otype = obj.get("type")
+                payload = obj.get("payload")
+                if not isinstance(payload, dict):
+                    continue
+                if (
+                    otype == "response_item"
+                    and payload.get("type") == "function_call"
+                    and payload.get("name") == "spawn_agent"
+                ):
+                    cid = payload.get("call_id") or payload.get("id")
+                    raw_args = payload.get("arguments")
+                    parsed_args: dict = {}
+                    if isinstance(raw_args, str):
+                        try:
+                            loaded = json.loads(raw_args)
+                            if isinstance(loaded, dict):
+                                parsed_args = loaded
+                        except json.JSONDecodeError:
+                            pass
+                    elif isinstance(raw_args, dict):
+                        parsed_args = raw_args
+                    if cid:
+                        spawn_args_by_call_id[str(cid)] = parsed_args
+                elif otype == "event_msg" and payload.get("type") == "item_completed":
+                    item = payload.get("item")
+                    if (
+                        isinstance(item, dict)
+                        and item.get("type") == "SubAgentActivity"
+                        and item.get("kind") == "started"
+                        and item.get("agent_thread_id")
+                    ):
+                        spawn_activity_by_child_tid[str(item["agent_thread_id"])] = {
+                            "call_id": item.get("id"),
+                            "agent_path": item.get("agent_path"),
+                            "model": item.get("model"),
+                        }
+
+    parent_call_id_by_child_tid: dict[str, str] = {}
+    known_receiver_ids: set[str] = set()
+    for c in existing_calls:
+        if c.get("name") != "collab_tool_call":
+            continue
+        rids = c.get("input", {}).get("receiver_thread_ids") or []
+        for rid in rids:
+            if not rid:
+                continue
+            rid_str = str(rid)
+            known_receiver_ids.add(rid_str)
+            if rid_str not in parent_call_id_by_child_tid and c.get("id"):
+                parent_call_id_by_child_tid[rid_str] = str(c["id"])
+
+    synthetic_parent_calls: list[dict] = []
+    worker_calls: list[dict] = []
+    child_thread_ids: list[str] = []
+
+    for meta, is_subagent, records in rollouts:
+        if not is_subagent:
+            continue
+        tid = meta.get("id")
+        if not tid:
+            continue
+        tid_str = str(tid)
+        if tid_str not in child_thread_ids:
+            child_thread_ids.append(tid_str)
+        source = meta.get("source")
+        spawn_info = (
+            source.get("subagent", {}).get("thread_spawn", {})
+            if isinstance(source, dict) and isinstance(source.get("subagent"), dict)
+            else {}
+        )
+        child_parent = meta.get("parent_thread_id") or spawn_info.get(
+            "parent_thread_id"
+        )
+        act = spawn_activity_by_child_tid.get(tid_str, {})
+        parent_call_id = parent_call_id_by_child_tid.get(tid_str)
+        if not parent_call_id:
+            parent_call_id = str(act.get("call_id") or f"subagent-{tid_str}")
+            parent_call_id_by_child_tid[tid_str] = parent_call_id
+            args = spawn_args_by_call_id.get(parent_call_id, {})
+            inp: dict = {
+                "tool": "spawn_agent",
+                "sender_thread_id": child_parent or parent_thread_id,
+                "receiver_thread_ids": [tid_str],
+            }
+            if args.get("task_name"):
+                inp["task_name"] = args["task_name"]
+            agent_path = (
+                meta.get("agent_path")
+                or spawn_info.get("agent_path")
+                or act.get("agent_path")
+            )
+            if agent_path:
+                inp["agent_path"] = agent_path
+            nickname = meta.get("agent_nickname") or spawn_info.get("agent_nickname")
+            if nickname:
+                inp["agent_nickname"] = nickname
+            role = meta.get("agent_role") or spawn_info.get("agent_role")
+            if role:
+                inp["agent_role"] = role
+            msg = args.get("message")
+            if isinstance(msg, str) and msg:
+                if msg.startswith("gAAAAAB"):
+                    inp["brief_transport"] = "codex_encrypted_inter_agent_message"
+                else:
+                    inp["prompt"] = msg
+            synthetic_parent_calls.append(
+                {
+                    "name": "collab_tool_call",
+                    "input": inp,
+                    "id": parent_call_id,
+                    "actor": "parent",
+                    "parent_tool_use_id": None,
+                    "lineage_verified": None,
+                    "trace_line": None,
+                }
+            )
+
+        lineage_ok = bool(
+            (not parent_thread_id)
+            or (child_parent == parent_thread_id)
+            or (meta.get("session_id") == parent_thread_id)
+            or (tid_str in spawn_activity_by_child_tid)
+            or (tid_str in known_receiver_ids)
+        )
+        meta_count = sum(1 for _, obj in records if obj.get("type") == "session_meta")
+        has_fork = meta_count > 1
+        child_started = not has_fork
+        seen_file_change_ids: set[str] = set()
+
+        for line_no, obj in records:
+            otype = obj.get("type")
+            payload = obj.get("payload")
+            if not isinstance(payload, dict):
+                continue
+            if otype == "event_msg":
+                if payload.get("thread_id") == tid_str:
+                    child_started = True
+                elif payload.get("type") == "task_started" and isinstance(
+                    payload.get("turn_attribution"), dict
+                ):
+                    if payload["turn_attribution"].get("parent_turn_id"):
+                        child_started = True
+                if payload.get("type") != "item_completed":
+                    continue
+                ev_tid = payload.get("thread_id")
+                if has_fork and ev_tid != tid_str:
+                    continue
+                if not has_fork and ev_tid not in (None, tid_str):
+                    continue
+                item = payload.get("item")
+                if not isinstance(item, dict):
+                    continue
+                parsed = _parse_codex_rollout_item(item)
+                if not parsed:
+                    continue
+                tname, item_inp = parsed
+                item_id = item.get("id")
+                if tname == "file_change" and item_id:
+                    seen_file_change_ids.add(str(item_id))
+                worker_calls.append(
+                    {
+                        "name": tname,
+                        "input": item_inp,
+                        "id": item_id or f"{parent_call_id}-line-{line_no}",
+                        "actor": "worker",
+                        "parent_tool_use_id": parent_call_id,
+                        "lineage_verified": lineage_ok,
+                        "trace_line": line_no,
+                    }
+                )
+            elif (
+                otype == "response_item"
+                and child_started
+                and payload.get("type") in ("custom_tool_call", "function_call")
+                and payload.get("name") == "apply_patch"
+            ):
+                cid = str(payload.get("call_id") or payload.get("id") or line_no)
+                if cid not in seen_file_change_ids:
+                    seen_file_change_ids.add(cid)
+                    worker_calls.append(
+                        {
+                            "name": "file_change",
+                            "input": {
+                                "patch": payload.get("input")
+                                or payload.get("arguments")
+                                or ""
+                            },
+                            "id": cid,
+                            "actor": "worker",
+                            "parent_tool_use_id": parent_call_id,
+                            "lineage_verified": lineage_ok,
+                            "trace_line": line_no,
+                        }
+                    )
+
+    return synthetic_parent_calls, worker_calls, child_thread_ids
+
+
+def parse_codex_trace(
+    text: str,
+    skill_name: str | None = None,
+    sessions_dir: Path | str | None = None,
+):
     events: list[dict] = []
     calls: list[dict] = []
     messages: list[str] = []
     invocations: list[str] = []
+    parent_thread_id: str | None = None
+    spawned_thread_ids: list[str] = []
+    spawn_calls_without_ids = 0
     usage = {
         "input_tokens": 0,
         "output_tokens": 0,
@@ -728,7 +1088,9 @@ def parse_codex_trace(text: str, skill_name: str | None = None):
             raise EvalError("Codex JSONL 실행 기록의 형식이 잘못되었습니다") from exc
         events.append(event)
         etype = event.get("type")
-        if etype == "item.completed":
+        if etype == "thread.started" and event.get("thread_id"):
+            parent_thread_id = str(event["thread_id"])
+        elif etype == "item.completed":
             item = event.get("item", {})
             itype = item.get("type")
             if itype == "agent_message" and item.get("text"):
@@ -766,6 +1128,13 @@ def parse_codex_trace(text: str, skill_name: str | None = None):
                         for k, v in item.items()
                         if k not in ("id", "type", "status")
                     }
+                if itype == "collab_tool_call":
+                    rids = item.get("receiver_thread_ids") or []
+                    for rid in rids:
+                        if rid and str(rid) not in spawned_thread_ids:
+                            spawned_thread_ids.append(str(rid))
+                    if not rids and item.get("tool") in ("spawn_agent", "spawn"):
+                        spawn_calls_without_ids += 1
                 calls.append(
                     {
                         "name": itype,
@@ -794,6 +1163,24 @@ def parse_codex_trace(text: str, skill_name: str | None = None):
                 or event.get("error")
                 or etype
             )
+    if sessions_dir is not None:
+        syn_parents, worker_calls, child_tids = _parse_codex_sessions(
+            Path(sessions_dir), parent_thread_id, calls
+        )
+        calls.extend(syn_parents)
+        calls.extend(worker_calls)
+        for tid in child_tids:
+            if tid not in spawned_thread_ids:
+                spawned_thread_ids.append(tid)
+    if spawned_thread_ids:
+        subagent_stats: dict | None = {
+            "spawned": len(spawned_thread_ids),
+            "thread_ids": spawned_thread_ids,
+        }
+    elif spawn_calls_without_ids:
+        subagent_stats = {"spawned": spawn_calls_without_ids, "thread_ids": []}
+    else:
+        subagent_stats = None
     response = messages[-1] if messages else ""
     final_usage = (
         usage
@@ -805,7 +1192,7 @@ def parse_codex_trace(text: str, skill_name: str | None = None):
             "cache_creation_input_tokens": None,
         }
     )
-    return events, calls, response, final_usage, invocations, error
+    return events, calls, response, final_usage, invocations, error, subagent_stats
 
 
 def codex_execute(analysis, case, case_dir, options):
@@ -825,7 +1212,6 @@ def codex_execute(analysis, case, case_dir, options):
         "codex",
         "exec",
         "--json",
-        "--ephemeral",
         "--skip-git-repo-check",
         "--ignore-user-config",
         "-s",
@@ -848,9 +1234,15 @@ def codex_execute(analysis, case, case_dir, options):
     )
     trace = result["stdout"]
     (case_dir / "trace.jsonl").write_text(trace)
-    events, calls, response, usage, invocations, trace_error = parse_codex_trace(
-        trace, analysis["name"]
-    )
+    (
+        events,
+        calls,
+        response,
+        usage,
+        invocations,
+        trace_error,
+        subagent_stats,
+    ) = parse_codex_trace(trace, analysis["name"], sessions_dir=codex_home / "sessions")
     files = collect_workspace_files(sandbox, case_dir)
     (case_dir / "response.txt").write_text(response)
     write_json(case_dir / "tool_calls.json", calls)
@@ -873,7 +1265,7 @@ def codex_execute(analysis, case, case_dir, options):
         "cost_basis": "Codex CLI does not report USD estimates",
         "skill_invocations": invocations,
         "permission_denials": [],
-        "subagent_stats": None,
+        "subagent_stats": subagent_stats,
         "error": err,
         "mock_status": None,
         "mock_unmatched": False,
@@ -904,6 +1296,8 @@ def parse_antigravity_trace(text: str, skill_name: str | None = None):
     calls: list[dict] = []
     deltas: list[str] = []
     invocations: list[str] = []
+    spawned_ids: list[str] = []
+    seen_subagents: set[str] = set()
     result_obj: dict = {}
     error: str | None = None
     for line_no, line in enumerate(text.split("\n"), 1):
@@ -941,12 +1335,50 @@ def parse_antigravity_trace(text: str, skill_name: str | None = None):
                     target_str = str(
                         params.get("Path")
                         or params.get("path")
+                        or params.get("AbsolutePath")
                         or params.get("CommandLine")
                         or ""
                     )
                     for slug in _extract_skill_slugs(target_str, skill_name):
                         if slug not in invocations:
                             invocations.append(slug)
+            elif stype == "subagent" and state in ("DONE", "ERROR"):
+                sinfo = su.get("subagent_info") or {}
+                subagents = sinfo.get("subagents") or []
+                tname = su.get("tool_name") or "invoke_subagent"
+                for idx, sub in enumerate(subagents):
+                    if not isinstance(sub, dict):
+                        continue
+                    conv_id = str(
+                        sub.get("conversation_id")
+                        or f"step-{su.get('step_index')}-{idx}"
+                    )
+                    if conv_id in seen_subagents:
+                        continue
+                    seen_subagents.add(conv_id)
+                    spawned_ids.append(conv_id)
+                    parent_id = f"subagent-{conv_id}"
+                    calls.append(
+                        {
+                            "name": tname,
+                            "input": {
+                                "type_name": sub.get("type_name"),
+                                "role": sub.get("role"),
+                                "prompt": sub.get("initial_prompt"),
+                                "conversation_id": sub.get("conversation_id"),
+                            },
+                            "id": parent_id,
+                            "actor": "parent",
+                            "parent_tool_use_id": None,
+                            "lineage_verified": None,
+                            "trace_line": line_no,
+                        }
+                    )
+                    log_uri = sub.get("log_uri")
+                    if log_uri:
+                        calls.extend(
+                            _parse_antigravity_subagent_log(log_uri, parent_id)
+                        )
             elif stype == "agent_response" and su.get("text_delta"):
                 deltas.append(su["text_delta"])
         elif etype == "result":
@@ -963,7 +1395,21 @@ def parse_antigravity_trace(text: str, skill_name: str | None = None):
         "cache_creation_input_tokens": None,
     }
     duration = result_obj.get("duration_seconds")
-    return events, calls, response, usage, invocations, error, duration
+    subagent_stats: dict | None = (
+        {"spawned": len(spawned_ids), "conversation_ids": spawned_ids}
+        if spawned_ids
+        else None
+    )
+    return (
+        events,
+        calls,
+        response,
+        usage,
+        invocations,
+        error,
+        duration,
+        subagent_stats,
+    )
 
 
 def antigravity_execute(analysis, case, case_dir, options):
@@ -979,6 +1425,7 @@ def antigravity_execute(analysis, case, case_dir, options):
         "--output-format",
         "stream-json",
         "--sandbox",
+        "--new-project",
         "--print-timeout",
         f"{timeout_sec}s",
     ]
@@ -1008,6 +1455,7 @@ def antigravity_execute(analysis, case, case_dir, options):
         invocations,
         trace_error,
         trace_duration,
+        subagent_stats,
     ) = parse_antigravity_trace(trace, analysis["name"])
     files = collect_workspace_files(sandbox, case_dir)
     (case_dir / "response.txt").write_text(response)
@@ -1035,7 +1483,7 @@ def antigravity_execute(analysis, case, case_dir, options):
         "cost_basis": "Antigravity CLI does not report USD estimates",
         "skill_invocations": invocations,
         "permission_denials": [],
-        "subagent_stats": None,
+        "subagent_stats": subagent_stats,
         "error": err,
         "mock_status": None,
         "mock_unmatched": False,

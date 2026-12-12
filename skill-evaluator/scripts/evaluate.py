@@ -73,6 +73,7 @@ def resolved_options(args):
         "judge_rounds": args.judge_rounds or (3 if rigorous else 1),
         "trust_target": bool(args.trust_target or yes),
         "allow_tools": args.allow_tool or [],
+        "cases": getattr(args, "case", None) or [],
         "sequential": bool(getattr(args, "sequential", False)),
         "agent": getattr(args, "agent", None) or "claude",
     }
@@ -191,7 +192,25 @@ def prepare(args, options):
         **options,
         "default_working_directory": criteria.get("default_working_directory", "."),
     }
-    backup = backup_write(criteria_path, criteria)
+    same_criteria = (
+        bool(supplied)
+        and criteria_path.exists()
+        and Path(supplied).expanduser().resolve() == criteria_path.resolve()
+    )
+    backup = None if same_criteria else backup_write(criteria_path, criteria)
+    selected = options.get("cases") or []
+    if selected:
+        by_id = {c["id"]: c for c in criteria["test_cases"]}
+        missing = [cid for cid in selected if cid not in by_id]
+        if missing:
+            raise EvalError(
+                f"요청한 사례 ID가 평가 기준에 없습니다: {', '.join(missing)}"
+            )
+        wanted = set(selected)
+        criteria = {
+            **criteria,
+            "test_cases": [c for c in criteria["test_cases"] if c["id"] in wanted],
+        }
     write_json(run / "criteria.yaml", criteria)
     write_json(run / "analysis.json", {**analysis, **behavior})
     (run / "CRITERIA_REVIEW.md").write_text(review_table(criteria))
@@ -959,6 +978,11 @@ def parser():
         "--allow-tool",
         action="append",
         help="격리 실행에 추가로 허용할 도구(반복 가능)",
+    )
+    p.add_argument(
+        "--case",
+        action="append",
+        help="실행할 사례 ID 필터(반복 가능, 전체 기준 검증 후 선택)",
     )
     for flag in ("timeout", "judge-timeout", "concurrency", "judge-rounds"):
         p.add_argument("--" + flag, type=int, help=help_text[flag])

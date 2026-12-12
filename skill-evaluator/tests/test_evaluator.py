@@ -1342,8 +1342,8 @@ class MultiAgentAdapters(unittest.TestCase):
                 ),
             ]
         )
-        events, calls, response, usage, inv, err = adapters.parse_codex_trace(
-            trace, "observatory-greeting"
+        events, calls, response, usage, inv, err, subagent_stats = (
+            adapters.parse_codex_trace(trace, "observatory-greeting")
         )
         self.assertEqual(len(events), 5)
         self.assertEqual(response, "Welcome to Observatory.")
@@ -1356,6 +1356,7 @@ class MultiAgentAdapters(unittest.TestCase):
         self.assertEqual(usage["cache_creation_input_tokens"], 50)
         self.assertEqual(usage["output_tokens"], 25)
         self.assertIsNone(err)
+        self.assertIsNone(subagent_stats)
 
     def test_parse_antigravity_trace_extracts_invocations_tools_usage_and_response(
         self,
@@ -1397,7 +1398,7 @@ class MultiAgentAdapters(unittest.TestCase):
                 ),
             ]
         )
-        events, calls, response, usage, inv, err, dur = (
+        events, calls, response, usage, inv, err, dur, subagent_stats = (
             adapters.parse_antigravity_trace(trace, "observatory-greeting")
         )
         self.assertEqual(len(events), 3)
@@ -1410,6 +1411,333 @@ class MultiAgentAdapters(unittest.TestCase):
         self.assertEqual(usage["cache_read_input_tokens"], 400)
         self.assertAlmostEqual(dur, 4.2)
         self.assertIsNone(err)
+        self.assertIsNone(subagent_stats)
+
+    def test_parse_antigravity_subagent_lineage_and_new_project_flag(self):
+        from unittest.mock import patch
+
+        child_log = self.root / "child-transcript.jsonl"
+        child_log.write_text(
+            "\n".join(
+                [
+                    json.dumps(
+                        {
+                            "step_index": 0,
+                            "type": "SYSTEM_MESSAGE",
+                            "content": "Read notes.txt",
+                        }
+                    ),
+                    json.dumps(
+                        {
+                            "step_index": 1,
+                            "type": "PLANNER_RESPONSE",
+                            "tool_calls": [
+                                {
+                                    "name": "read_file",
+                                    "args": {"Path": '"/tmp/s/notes.txt"'},
+                                },
+                                {
+                                    "name": "run_command",
+                                    "args": {
+                                        "CommandLine": '"wc -l notes.txt"',
+                                        "WaitMsBeforeAsync": "5000",
+                                    },
+                                },
+                            ],
+                        }
+                    ),
+                ]
+            )
+            + "\n"
+        )
+        trace = "\n".join(
+            [
+                json.dumps({"event": "init", "init": {"cwd": "/tmp/s"}}),
+                json.dumps(
+                    {
+                        "event": "step_update",
+                        "step_update": {
+                            "step_index": 2,
+                            "state": "DONE",
+                            "step_type": "subagent",
+                            "tool_name": "invoke_subagent",
+                            "subagent_info": {
+                                "subagents": [
+                                    {
+                                        "type_name": "research",
+                                        "role": "Context Worker",
+                                        "initial_prompt": "Inspect notes.txt",
+                                        "conversation_id": "conv-child-1",
+                                        "log_uri": child_log.as_uri(),
+                                        "workspace_uris": ["file:///tmp/s"],
+                                    }
+                                ]
+                            },
+                        },
+                    }
+                ),
+                json.dumps(
+                    {
+                        "event": "result",
+                        "result": {
+                            "status": "SUCCESS",
+                            "response": "Done.",
+                            "duration_seconds": 2.0,
+                            "usage": {"input_tokens": 500, "output_tokens": 20},
+                        },
+                    }
+                ),
+            ]
+        )
+        _, calls, _, _, _, err, _, stats = adapters.parse_antigravity_trace(
+            trace, "observatory-greeting"
+        )
+        self.assertIsNone(err)
+        self.assertEqual(stats, {"spawned": 1, "conversation_ids": ["conv-child-1"]})
+        self.assertEqual(len(calls), 3)
+        self.assertEqual(calls[0]["name"], "invoke_subagent")
+        self.assertEqual(calls[0]["id"], "subagent-conv-child-1")
+        self.assertEqual(calls[0]["actor"], "parent")
+        self.assertEqual(calls[0]["input"]["role"], "Context Worker")
+        self.assertEqual(calls[0]["input"]["prompt"], "Inspect notes.txt")
+        self.assertEqual(calls[1]["name"], "read_file")
+        self.assertEqual(calls[1]["actor"], "worker")
+        self.assertEqual(calls[1]["parent_tool_use_id"], "subagent-conv-child-1")
+        self.assertTrue(calls[1]["lineage_verified"])
+        self.assertEqual(calls[1]["input"]["Path"], "/tmp/s/notes.txt")
+        self.assertEqual(calls[2]["name"], "run_command")
+        self.assertEqual(calls[2]["input"]["WaitMsBeforeAsync"], 5000)
+
+        captured_argv: list[str] = []
+
+        def fake_run(argv, cwd, timeout, log_prefix, input_text=None, env=None):
+            captured_argv.extend(argv)
+            return {
+                "stdout": trace,
+                "stderr": "",
+                "exit_code": 0,
+                "timed_out": False,
+                "duration_seconds": 1.0,
+            }
+
+        with patch.object(adapters, "run_process", side_effect=fake_run):
+            out = adapters.antigravity_execute(
+                self.analysis,
+                self.case,
+                self.root / "agy-sub",
+                {"timeout": 60, "allow_tools": [], "default_working_directory": "."},
+            )
+        self.assertIn("--new-project", captured_argv)
+        self.assertEqual(
+            out["metadata"]["subagent_stats"],
+            {"spawned": 1, "conversation_ids": ["conv-child-1"]},
+        )
+
+    def test_parse_codex_subagent_lineage_from_sessions_and_no_ephemeral(self):
+        from unittest.mock import patch
+
+        sessions = self.root / "codex-sessions" / "2026/12/12"
+        sessions.mkdir(parents=True)
+        (sessions / "rollout-parent.jsonl").write_text(
+            "\n".join(
+                [
+                    json.dumps(
+                        {
+                            "type": "session_meta",
+                            "payload": {
+                                "id": "parent-t1",
+                                "session_id": "parent-t1",
+                                "source": "exec",
+                                "thread_source": "user",
+                            },
+                        }
+                    ),
+                    json.dumps(
+                        {
+                            "type": "response_item",
+                            "payload": {
+                                "type": "function_call",
+                                "name": "spawn_agent",
+                                "call_id": "call_spawn_1",
+                                "arguments": json.dumps(
+                                    {
+                                        "task_name": "inspect_notes",
+                                        "message": "Read notes.txt and return all lines.",
+                                    }
+                                ),
+                            },
+                        }
+                    ),
+                    json.dumps(
+                        {
+                            "type": "event_msg",
+                            "payload": {
+                                "type": "item_completed",
+                                "thread_id": "parent-t1",
+                                "item": {
+                                    "type": "SubAgentActivity",
+                                    "id": "call_spawn_1",
+                                    "kind": "started",
+                                    "agent_thread_id": "child-t1",
+                                    "agent_path": "/root/inspect_notes",
+                                },
+                            },
+                        }
+                    ),
+                ]
+            )
+            + "\n"
+        )
+        (sessions / "rollout-child.jsonl").write_text(
+            "\n".join(
+                [
+                    json.dumps(
+                        {
+                            "type": "session_meta",
+                            "payload": {
+                                "id": "child-t1",
+                                "session_id": "parent-t1",
+                                "parent_thread_id": "parent-t1",
+                                "thread_source": "subagent",
+                                "agent_path": "/root/inspect_notes",
+                                "agent_nickname": "Sagan",
+                                "source": {
+                                    "subagent": {
+                                        "thread_spawn": {
+                                            "parent_thread_id": "parent-t1",
+                                            "depth": 1,
+                                            "agent_path": "/root/inspect_notes",
+                                        }
+                                    }
+                                },
+                            },
+                        }
+                    ),
+                    # Forked replay of parent session_meta + parent command (must be ignored)
+                    json.dumps(
+                        {
+                            "type": "session_meta",
+                            "payload": {
+                                "id": "parent-t1",
+                                "session_id": "parent-t1",
+                                "source": "exec",
+                                "thread_source": "user",
+                            },
+                        }
+                    ),
+                    json.dumps(
+                        {
+                            "type": "event_msg",
+                            "payload": {
+                                "type": "item_completed",
+                                "thread_id": "parent-t1",
+                                "item": {
+                                    "type": "CommandExecution",
+                                    "id": "parent-cmd",
+                                    "command": ["/bin/zsh", "-lc", "cat SKILL.md"],
+                                    "exit_code": 0,
+                                },
+                            },
+                        }
+                    ),
+                    # Child's actual execution
+                    json.dumps(
+                        {
+                            "type": "event_msg",
+                            "payload": {
+                                "type": "item_completed",
+                                "thread_id": "child-t1",
+                                "item": {
+                                    "type": "CommandExecution",
+                                    "id": "child-cmd-1",
+                                    "command": ["/bin/zsh", "-lc", "cat notes.txt"],
+                                    "exit_code": 0,
+                                },
+                            },
+                        }
+                    ),
+                ]
+            )
+            + "\n"
+        )
+        trace = "\n".join(
+            [
+                json.dumps({"type": "thread.started", "thread_id": "parent-t1"}),
+                json.dumps(
+                    {
+                        "type": "item.completed",
+                        "item": {
+                            "id": "item_wait",
+                            "type": "collab_tool_call",
+                            "tool": "wait",
+                            "sender_thread_id": "parent-t1",
+                            "receiver_thread_ids": [],
+                            "status": "completed",
+                        },
+                    }
+                ),
+                json.dumps(
+                    {
+                        "type": "item.completed",
+                        "item": {
+                            "id": "item_msg",
+                            "type": "agent_message",
+                            "text": "Worker read 4 lines.",
+                        },
+                    }
+                ),
+                json.dumps(
+                    {
+                        "type": "turn.completed",
+                        "usage": {"input_tokens": 100, "output_tokens": 10},
+                    }
+                ),
+            ]
+        )
+        _, calls, _, _, _, err, stats = adapters.parse_codex_trace(
+            trace, "observatory-greeting", sessions_dir=sessions.parent.parent
+        )
+        self.assertIsNone(err)
+        self.assertEqual(stats, {"spawned": 1, "thread_ids": ["child-t1"]})
+        spawns = [
+            c
+            for c in calls
+            if c["name"] == "collab_tool_call"
+            and c["input"].get("tool") == "spawn_agent"
+        ]
+        self.assertEqual(len(spawns), 1)
+        self.assertEqual(spawns[0]["id"], "call_spawn_1")
+        self.assertEqual(spawns[0]["actor"], "parent")
+        self.assertEqual(
+            spawns[0]["input"]["prompt"], "Read notes.txt and return all lines."
+        )
+        workers = [c for c in calls if c["actor"] == "worker"]
+        self.assertEqual(len(workers), 1)
+        self.assertEqual(workers[0]["name"], "command_execution")
+        self.assertEqual(workers[0]["parent_tool_use_id"], "call_spawn_1")
+        self.assertTrue(workers[0]["lineage_verified"])
+        self.assertIn("notes.txt", workers[0]["input"]["command"])
+
+        captured_argv: list[str] = []
+
+        def fake_run(argv, cwd, timeout, log_prefix, input_text=None, env=None):
+            captured_argv.extend(argv)
+            return {
+                "stdout": trace,
+                "stderr": "",
+                "exit_code": 0,
+                "timed_out": False,
+                "duration_seconds": 1.0,
+            }
+
+        with patch.object(adapters, "run_process", side_effect=fake_run):
+            adapters.codex_execute(
+                self.analysis,
+                self.case,
+                self.root / "codex-no-eph",
+                {"timeout": 60, "allow_tools": [], "default_working_directory": "."},
+            )
+        self.assertNotIn("--ephemeral", captured_argv)
 
     def test_stage_workspace_strips_untrusted_configs_and_rejects_mocks(self):
         fixture = self.skill_dir / "fixture"
@@ -1545,6 +1873,10 @@ class MultiAgentAdapters(unittest.TestCase):
             evaluate.parse_args(["run", "x", "--agent", "antigravity"])
         )
         self.assertEqual(agy_opts["agent"], "antigravity")
+        case_opts = evaluate.resolved_options(
+            evaluate.parse_args(["run", "x", "--case", "TC-001", "--case", "TC-008"])
+        )
+        self.assertEqual(case_opts["cases"], ["TC-001", "TC-008"])
 
     def test_compare_report_handles_none_revision_and_different_agents(self):
         import compare_report
