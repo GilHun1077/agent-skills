@@ -4,7 +4,7 @@ description: 저장소가 코딩 에이전트와 일할 준비가 됐는지 100�
 license: MIT
 compatibility: Python 3.11+ (표준 라이브러리만). git이 있으면 낡음 판정이 정확하다. 대시보드는 Google Fonts를 부르며, 오프라인이면 시스템 글꼴로 보인다.
 metadata:
-  version: "2.1.0"
+  version: "2.2.0"
 ---
 
 # AI-Readiness Cartography
@@ -15,13 +15,13 @@ metadata:
 
 ## 1. 언제 쓰나
 
-- 저장소에 CLAUDE.md·AGENTS.md·README가 얼마나 있고 맞는지 한눈에 보고 싶을 때, 무엇부터 고칠지 정할 때.
+- 저장소에 CLAUDE.md·AGENTS.md·GEMINI.md·에이전트 규칙(`.agents/`, `.claude/`, `.codex/`)이 얼마나 있고 맞는지 한눈에 보고 싶을 때, 무엇부터 고칠지 정할 때.
 - 쓰지 않는 때: 버그·보안 리뷰, 사람 개발자용 문서 평가, 두 저장소의 순위 매기기(구조가 다르면 점수를 비교할 수 없다).
 
 ## 2. 순서
 
 **1) 채점.** `python3 -I SKILL_DIR/scripts/score.py REPO --json OUT/ai-readiness-score.json` (영어 보고면 `--lang en`)
-- `OUT`: 사용자가 준 경로 > `REPO/docs/` > `REPO/.claude/` > `REPO`. 이미 같은 이름의 파일이 있으면 덮어쓰기 전에 묻는다.
+- `OUT`: 사용자가 준 경로 > `REPO/docs/` > `REPO/.agents/` > `REPO/.claude/` > `REPO`. 이미 같은 이름의 파일이 있으면 덮어쓰기 전에 묻는다.
 - 완료: 종료 코드 0, JSON에 `total`과 A~G 7개가 있다. JSON이 없으면 다음 단계로 가지 않는다.
 
 **2) 후보 확인.** `categories.E.evidence.broken_refs`를 하나씩 연다. 정말 없는 경로 / 만들어질 파일·다른 저장소·예시라서 괜찮은 것으로 나눈다.

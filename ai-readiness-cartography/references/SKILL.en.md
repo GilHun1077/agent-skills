@@ -6,13 +6,13 @@ English version of the steps in `../SKILL.md`. The scripts, template, and scores
 
 ## 1. When to use
 
-- To see how much agent-facing context a repository has, whether it is correct, and what to fix first.
+- To see how much agent-facing context (`CLAUDE.md`, `AGENTS.md`, `GEMINI.md`, `.agents/`, `.claude/`, `.codex/`) a repository has, whether it is correct, and what to fix first.
 - Not for bug or security review, for judging human-facing docs, or for ranking two repositories against each other.
 
 ## 2. Steps
 
 1. **Score.** `python3 -I SKILL_DIR/scripts/score.py REPO --lang en --json OUT/ai-readiness-score.json`
-   `OUT` is the path the user gave, else `REPO/docs/`, else `REPO/.claude/`, else `REPO`. Ask before overwriting a file.
+   `OUT` is the path the user gave, else `REPO/docs/`, else `REPO/.agents/`, else `REPO/.claude/`, else `REPO`. Ask before overwriting a file.
    Done when: exit code 0 and the JSON holds `total` and all of A–G. Without the JSON, stop here.
 2. **Verify candidates.** Open every entry of `categories.E.evidence.broken_refs` and decide: really missing, or fine (a generated file, another repository, an example). If `F.evidence.time_basis` is not `git`, say why in the report.
    Done when: every candidate has a verdict.

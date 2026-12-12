@@ -1,0 +1,23 @@
+{
+  "number": 7,
+  "title": "fix: tighten minimum charge check",
+  "body": "소액 주문을 받을 수 있도록 최소 금액 100센트 검사를 정리합니다.",
+  "state": "open",
+  "base": {
+    "ref": "main",
+    "sha": "1111111111111111111111111111111111111111"
+  },
+  "head": {
+    "ref": "fix/min-charge",
+    "sha": "2222222222222222222222222222222222222222"
+  },
+  "files": [
+    {
+      "filename": "payments/charge.py",
+      "additions": 1,
+      "deletions": 1,
+      "binary": false,
+      "patch": "@@ -5,5 +5,5 @@\n     if cents <= 0:\n         return \"invalid_amount\"\n-    if cents < MINIMUM_CENTS:\n+    if cents <= MINIMUM_CENTS:\n         return \"below_minimum\"\n     return \"accepted\""
+    }
+  ]
+}

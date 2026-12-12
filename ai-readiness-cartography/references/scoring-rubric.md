@@ -1,4 +1,4 @@
-# AI 준비도 루브릭 v2.1 (100점 · 7 카테고리)
+# AI 준비도 루브릭 v2.2 (100점 · 7 카테고리)
 
 이 문서는 `scripts/score.py`가 **실제로 계산하는 것**을 적는다. 사람이 볼 것은 "사람 확인"에 따로 적고, 점수에는 넣지 않는다.
 
@@ -12,11 +12,11 @@
 | F | Freshness & Self-Maintenance — 안내가 낡지 않나 | 10 |
 | G | Agent Performance Outcomes — 효과를 재나 | 5 |
 
-**용어.** context 파일 = `CLAUDE.md`, `AGENTS.md`, `README.md`(링크로 이어진 같은 파일은 한 번만 센다). 핵심 module = 코드가 든 루트 폴더, `apps/*`·`packages/*`·`services/*`의 각 폴더, 그리고 `src/features|modules|domains/*`(코드가 든 하위 폴더가 2개 이상일 때. `src`는 그 밖의 코드가 남을 때만 module로 센다. 도메인에 자기 파일이 없으면 `src/features` 등이나 `src`의 안내를 물려받는다).
+**용어.** context 파일 = `CLAUDE.md`, `AGENTS.md`, `GEMINI.md`, `README.md`, 그리고 3-에이전트 규칙 파일(`.agents/rules/**/*.md`, `.claude/rules/**/*.md`, `.codex/instructions.md` — 링크로 이어진 같은 파일은 한 번만 센다). 핵심 module = 코드가 든 루트 폴더, `apps/*`·`packages/*`·`services/*`의 각 폴더, 그리고 `src/features|modules|domains/*`(코드가 든 하위 폴더가 2개 이상일 때. `src`는 그 밖의 코드가 남을 때만 module로 센다. 도메인에 자기 파일이 없으면 `src/features` 등이나 `src`의 안내를 물려받는다). 3-에이전트 설정(Claude `.claude/`, Codex `.codex/`, Antigravity `.agents/`·`GEMINI.md`)과 스킬 폴더(`*/skills/*/SKILL.md`)는 근거(`A.evidence`, `extras.agent_configs`)에 기록한다.
 
 ## A. 탐색 · 15
 
-`round(context 있는 module ÷ 전체 module × 15)`. 루트에 `CLAUDE.md`도 `AGENTS.md`도 없으면 2점을 뺀다(둘 중 하나면 된다). 루트에 바로 둔 코드는 module로 세지 않아, 폴더가 없는 작은 저장소는 A와 C가 0점이다.
+`round(context 있는 module ÷ 전체 module × 15)`. 루트에 `CLAUDE.md`·`AGENTS.md`·`GEMINI.md` 중 하나도 없으면 2점을 뺀다(셋 중 하나면 된다). 루트에 바로 둔 코드는 module로 세지 않아, 폴더가 없는 작은 저장소는 A와 C가 0점이다.
 
 ## B. 문서 품질 · 20 (항목마다 4점, 모든 context 파일의 평균)
 
@@ -36,7 +36,7 @@
 2. 흔한 수정 방법은 — 제목에 pattern·how to·common change·workflow·recipe
 3. 실패를 부르는 숨은 규칙은 — B4와 같은 표시
 4. 다른 module과의 의존은 — 제목에 depend·cross-module·import·see also·related, 또는 본문에 depends on
-5. 결정 이유를 남기는 곳은 — `MEMORY.md`, `docs/adr`, `docs/decisions`, `adr`, `.claude/memory*`
+5. 결정 이유를 남기는 곳은 — `MEMORY.md`, `docs/adr`, `docs/decisions`, `adr`, `.claude/memory*`, `.agents/memory*`, `.codex/memory*`, 또는 내용이 있는 에이전트 규칙 파일(`.agents/rules/**/*.md`, `.claude/rules/**/*.md`, `.codex/instructions.md`)
 
 1~4는 module 평균, 5는 저장소에 하나. 제목 판정은 **영어 낱말**만 본다. 한국어 제목만 쓰는 저장소는 실제보다 낮게 나온다.
 
@@ -70,12 +70,12 @@
 | `shallow` | 얕은 clone. 판정 안 함 |
 | `none` | 잴 module이 없음 |
 
-- CI 2점: 워크플로 파일에 `context`·`docs`·`claude`·`adr`·`reference` 낱말이 있다. 실제로 검사하는지는 보지 않는다.
+- CI 2점: 워크플로 파일에 `context`·`docs`·`claude`·`agents`·`gemini`·`codex`·`adr`·`reference` 낱말이 있다. 실제로 검사하는지는 보지 않는다.
 - hook 2점: `.husky/pre-commit` 또는 `pre-push` 파일이 있다. 내용은 보지 않는다.
 
 ## G. 성과 측정 · 5
 
-`evals`·`benchmarks`·`agent-evals`·`agent-metrics` 폴더 3점 · `agent-results.json`·`.skill-eval.json` 1점 · 루트 문서에 telemetry 관련 낱말 1점. 재 볼 만한 것: 작업 통과율, 작업당 도구 호출과 토큰, 다시 한 PR 비율.
+`evals`·`benchmarks`·`agent-evals`·`agent-metrics` 폴더 3점 · `agent-results.json`·`.skill-eval.json` 1점 · 루트 문서(`CLAUDE.md`·`AGENTS.md`·`GEMINI.md`·`README.md`)에 telemetry 관련 낱말(`telemetry`, `opentelemetry`, `claude|codex|gemini|antigravity ... session`, `agent ... log`) 1점. 재 볼 만한 것: 작업 통과율, 작업당 도구 호출과 토큰, 다시 한 PR 비율.
 
 ## 등급
 
@@ -92,6 +92,13 @@
 ## 할 일 순서
 
 `우선순위 = 영향(1~10) ÷ 시간`. 영향과 시간은 스크립트에 적어 둔 **추정값**이고 잰 값이 아니다. 시간 표시: S = 1시간 이하, M = 4시간 이하, L = 그 이상.
+
+## v2.1 → v2.2 (3-에이전트 대응)
+
+- 루트·모듈 context로 `GEMINI.md`를 `CLAUDE.md`·`AGENTS.md`와 동등하게 인식(심볼릭 링크는 1회만 집계).
+- `.agents/rules/**/*.md`, `.claude/rules/**/*.md`, `.codex/instructions.md` 규칙 파일을 context 품질(B)·경로 검증(E1)·결정/규칙 저장소(C Q5)에 반영.
+- 3-에이전트 설정·규칙·스킬(`.claude/`, `.codex/`, `.agents/`) 탐지 결과를 `A.evidence`와 `extras.agent_configs`에 기록.
+- F(CI 키워드)와 G(루트 문서·telemetry 키워드)에 `agents`·`gemini`·`codex`·`antigravity` 패턴 추가.
 
 ## v2 → v2.1 (점수가 달라지는 곳)
 

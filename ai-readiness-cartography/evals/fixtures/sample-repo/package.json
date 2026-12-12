@@ -1,0 +1,7 @@
+{
+  "name": "sample-repo",
+  "version": "0.1.0",
+  "scripts": {
+    "test": "python3 src/app.py"
+  }
+}

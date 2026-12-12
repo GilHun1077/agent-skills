@@ -26,20 +26,22 @@ python3 setup.py "$TARGET" --apply --auto-merge off
 ```sh
 python3 -I examples/demo.py --out out/demo
 python3 kit/review.py local out/demo/tiny-store --base main --head fix/payment-minimum \
-  --review-json examples/payment-review.json --markdown
+  --review-json examples/payment-review.json --review-md out/demo/REVIEW.md --markdown
 ```
 
-`out/demo/REVIEW.md`는 규칙(`R-01`…), 검사 명령, 위험 경로, 있었던 일(예시 PR 두 건)을 담아요. `out/demo/pr-ui.html`에는 UI 변경 8점(LOW), `out/demo/pr-payment.html`에는 결제 변경 72점(HIGH)이 나와요. 점수는 로컬 Git diff로 계산해요. 의도, 아키텍처, 인라인 코멘트에는 저장된 예시 답변을 쓰고, 결제 지적은 `[R-01]` 규칙을 붙여요. 두 번째 명령은 같은 결제 브랜치의 🟢🟠🔴 표를 터미널에 보여줘요. `--review-json`에는 같은 모양으로 직접 쓴 리뷰를 넣을 수 있어요.
+`out/demo/REVIEW.md`는 규칙(`R-01`…), 검사 명령, 위험 경로, 있었던 일(예시 PR 두 건)을 담아요. `out/demo/pr-ui.html`에는 UI 변경 8점(LOW), `out/demo/pr-payment.html`에는 결제 변경 72점(HIGH)이 나와요. 점수는 로컬 Git diff로 계산해요. 의도, 아키텍처, 인라인 코멘트에는 저장된 예시 답변을 쓰고, 결제 지적은 `[R-01]` 규칙을 붙여요. 두 번째 명령은 같은 결제 브랜치의 🟢🟠🔴 표와 인라인 지적을 터미널에 보여주고, `--review-md`를 넘기면 인용된 `[R-01]` 같은 규칙 ID가 `REVIEW.md`에 있는지도 함께 확인해요. `--review-json`에는 같은 모양으로 직접 쓴 리뷰를 넣을 수 있어요.
 
 ### `REVIEW.md` 만들기
 
-`gh`를 설치하고 `gh auth login`으로 로그인한 뒤 키트 루트에서 `OWNER/REPO`를 내 저장소로 바꿔 실행해요.
+`gh`를 설치하고 `gh auth login`으로 로그인한 뒤 키트 루트에서 `OWNER/REPO`를 내 저장소로 바꿔 실행해요. GitHub PR 없이 로컬 커밋만 쓰거나 오프라인이라면 `--repo-dir`로 로컬 저장소 경로를 넘길 수 있어요.
 
 ```sh
 python3 kit/review.py review-md --repo OWNER/REPO --days 30 --out REVIEW.md
+# 또는 PR이 없는 로컬 저장소에서:
+python3 kit/review.py review-md --repo-dir /path/to/repo --days 30 --out REVIEW.md
 ```
 
-열린 PR 전체와 최근 30일 안에 업데이트된 닫힌 PR로 **위험 경로**와 **있었던 일** 표를 채워요. **규칙**과 **검사** 칸은 저장소를 읽고 직접(또는 Claude Code 스킬로) 채워요. 한 줄에 `- **R-01** · 경로 · 지킬 것 · 확인 방법` 하나예요. 다시 실행해도 이 두 칸은 그대로 남아요. 완성한 `REVIEW.md`를 저장소 루트에 커밋해요.
+열린 PR 전체와 최근 30일 안에 업데이트된 닫힌 PR(또는 `--repo-dir`의 최근 30일 커밋)로 **위험 경로**와 **있었던 일** 표를 채워요. **규칙**과 **검사** 칸은 저장소를 읽고 직접(또는 에이전트 스킬로) 채워요. 한 줄에 `- **R-01** · 경로 · 지킬 것 · 확인 방법` 하나예요. 다시 실행해도 이 두 칸은 그대로 남아요. 완성한 `REVIEW.md`를 저장소 루트에 커밋해요.
 
 ### 내 GitHub 저장소에서 사용하기
 
@@ -92,20 +94,22 @@ Setup defaults to a preview. `--apply` creates `.github/pr-review-lite/review.py
 ```sh
 python3 -I examples/demo.py --out out/demo
 python3 kit/review.py local out/demo/tiny-store --base main --head fix/payment-minimum \
-  --review-json examples/payment-review.json --markdown
+  --review-json examples/payment-review.json --review-md out/demo/REVIEW.md --markdown
 ```
 
-`out/demo/REVIEW.md` holds rules (`R-01`…), check commands, risky paths, and history for both example PRs. Open `out/demo/pr-ui.html` for the UI change (8, LOW) or `out/demo/pr-payment.html` for the payment change (72, HIGH). The scores come from local Git diffs. The intent, architecture, and inline comments use saved example responses, and the payment finding cites rule `[R-01]`. The second command prints the 🟢🟠🔴 table for the payment branch. Pass your own review in the same shape with `--review-json`.
+`out/demo/REVIEW.md` holds rules (`R-01`…), check commands, risky paths, and history for both example PRs. Open `out/demo/pr-ui.html` for the UI change (8, LOW) or `out/demo/pr-payment.html` for the payment change (72, HIGH). The scores come from local Git diffs. The intent, architecture, and inline comments use saved example responses, and the payment finding cites rule `[R-01]`. The second command prints the 🟢🟠🔴 table and inline findings for the payment branch; passing `--review-md` also checks cited rule IDs such as `[R-01]` against `REVIEW.md`. Pass your own review in the same shape with `--review-json`.
 
 ### Build `REVIEW.md`
 
-Install `gh`, run `gh auth login`, and run this from the kit checkout with your `OWNER/REPO`:
+Install `gh`, run `gh auth login`, and run this from the kit checkout with your `OWNER/REPO`. For local-only repositories without GitHub PRs (or offline runs), pass `--repo-dir` instead:
 
 ```sh
 python3 kit/review.py review-md --repo OWNER/REPO --days 30 --out REVIEW.md
+# or from local Git commits:
+python3 kit/review.py review-md --repo-dir /path/to/repo --days 30 --out REVIEW.md
 ```
 
-All open PRs and closed PRs updated in the last 30 days fill **Risky paths** and **History**. Fill **Rules** and **Checks** yourself (or with the Claude Code skill) after reading the repository, one `- **R-01** · path · rule · how to check` per line. Rerunning the command keeps those two sections. Commit the finished `REVIEW.md` at the repository root.
+All open PRs and closed PRs updated in the last 30 days (or recent commits from `--repo-dir`) fill **Risky paths** and **History**. Fill **Rules** and **Checks** yourself (or with the agent skill) after reading the repository, one `- **R-01** · path · rule · how to check` per line. Rerunning the command keeps those two sections. Commit the finished `REVIEW.md` at the repository root.
 
 ### Use it on GitHub
 

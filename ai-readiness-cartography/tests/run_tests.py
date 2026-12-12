@@ -381,6 +381,70 @@ class Template(Base):
         self.assertEqual(fill.auto_values(data)["REPO_NAME"], "&lt;b&gt;x&lt;/b&gt;")
 
 
+class ThreeAgentSupport(Base):
+    def test_gemini_only_scores_like_agents_and_claude(self):
+        self.write("app/main.py")
+        totals = {}
+        roots = {}
+        for name in ("CLAUDE.md", "AGENTS.md", "GEMINI.md"):
+            p = self.write(name, "# Guide\n")
+            r = score.build_report(self.repo)
+            totals[name] = (r.total, r.categories["A"].score)
+            roots[name] = r.categories["A"].evidence["root_context"]
+            p.unlink()
+        self.assertEqual(totals["GEMINI.md"], totals["CLAUDE.md"])
+        self.assertEqual(totals["GEMINI.md"], totals["AGENTS.md"])
+        self.assertEqual(roots["GEMINI.md"], "GEMINI.md")
+
+    def test_agents_rules_and_codex_instructions_are_scored_and_checked(self):
+        self.write("app/main.py")
+        self.write("GEMINI.md", "# Guide\n")
+        self.write(".agents/rules/style.md", "# Rules\nNote: see `app/main.py` and `app/missing.py`\n")
+        self.write(".agents/skills/demo/SKILL.md", "---\nname: demo\ndescription: x\n---\n")
+        self.write(".codex/instructions.md", "# Codex\nNote: use `app/main.py`\n")
+        r = score.build_report(self.repo)
+        self.assertEqual(r.meta["context_files_total"], 3)
+        self.assertEqual(r.categories["A"].evidence["supported_agents"], ["codex", "antigravity"])
+        self.assertEqual(r.categories["A"].evidence["agent_rule_files"], 2)
+        self.assertEqual(r.categories["A"].evidence["agent_skill_dirs"], 1)
+        self.assertEqual(r.extras["agent_configs"]["skill_dirs"], [".agents/skills/demo"])
+        self.assertEqual(r.categories["C"].sub_scores["C_Q5_TribalStore"], 4)
+        self.assertTrue(r.categories["C"].evidence["agent_rules"])
+        self.assertEqual(r.categories["E"].evidence["broken_refs"], [".agents/rules/style.md: app/missing.py"])
+
+    def test_empty_agent_rule_file_does_not_earn_tribal_store_points(self):
+        self.write("app/main.py")
+        self.write(".agents/rules/empty.md", "")
+        c = self.cats()["C"]
+        self.assertEqual(c.sub_scores["C_Q5_TribalStore"], 0)
+        self.assertFalse(c.evidence["agent_rules"])
+
+    def test_symlinked_rule_across_agents_and_claude_counted_once(self):
+        self.write("app/main.py")
+        self.write(".agents/rules/shared.md", "see `app/gone.py`\n")
+        (self.repo / ".claude" / "rules").mkdir(parents=True)
+        (self.repo / ".claude" / "rules" / "shared.md").symlink_to("../../.agents/rules/shared.md")
+        r = score.build_report(self.repo)
+        self.assertEqual(r.meta["context_files_total"], 1)
+        self.assertEqual(r.categories["E"].evidence["ref_broken"], 1)
+
+    def test_three_agent_ci_and_telemetry_detection(self):
+        self.write("app/main.py")
+        self.write("GEMINI.md", "# Guide\nAntigravity session logs enabled.\n")
+        self.write(".github/workflows/check.yml", "name: check-agents\nrun: python3 check_agents.py\n")
+        cats = self.cats()
+        self.assertTrue(cats["F"].evidence["ctx_validation_workflow"])
+        self.assertTrue(cats["G"].evidence["telemetry_hint"])
+
+    def test_runtime_only_claude_dir_does_not_count_as_claude_support(self):
+        self.write("app/main.py")
+        self.write("AGENTS.md", "# Guide\n")
+        self.write(".claude/.cc-writes/tmp.txt", "scratch\n")
+        r = score.build_report(self.repo)
+        self.assertEqual(r.categories["A"].evidence["supported_agents"], ["codex", "antigravity"])
+        self.assertEqual(r.categories["A"].evidence["agent_config_dirs"], [])
+
+
 class SkillFile(unittest.TestCase):
     def test_frontmatter_and_length(self):
         text = (ROOT / "SKILL.md").read_text(encoding="utf-8")

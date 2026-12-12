@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""AI-Readiness Cartography — 저장소 채점기 (루브릭 v2.1, 100점, 7 카테고리).
+"""AI-Readiness Cartography — 저장소 채점기 (루브릭 v2.2, 100점, 7 카테고리).
 
 저장소를 읽기만 하고, 점수·지적·액션을 JSON과 markdown으로 낸다.
 
@@ -32,8 +32,9 @@ IGNORE_DIRS = {
     ".tox", ".nox", "site-packages",
 }
 CODE_EXTS = {".py", ".ts", ".tsx", ".js", ".jsx", ".go", ".rs", ".java", ".kt", ".rb", ".php", ".sql", ".swift", ".cs"}
-CONTEXT_FILES = ("CLAUDE.md", "AGENTS.md", "README.md")
-PRIMARY_CONTEXT = ("CLAUDE.md", "AGENTS.md")  # anything stronger than README
+CONTEXT_FILES = ("CLAUDE.md", "AGENTS.md", "GEMINI.md", "README.md")
+PRIMARY_CONTEXT = ("CLAUDE.md", "AGENTS.md", "GEMINI.md")  # anything stronger than README
+AGENT_CONFIG_DIRS = (".claude", ".codex", ".agents")
 
 # Heuristic regex
 RE_URL = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*://[^\s)>\]\"'`]+")
@@ -63,8 +64,8 @@ MSG: dict[str, tuple[str, str]] = {
               "{n} core modules without context: {items}"),
     "a.nomodule": ("하위 폴더에서 코드가 든 module을 찾지 못함 (루트에 바로 둔 코드는 module로 세지 않음)",
                    "no code-bearing sub-directory found (code placed directly at the root is not counted as a module)"),
-    "a.root": ("루트에 CLAUDE.md도 AGENTS.md도 없음 — 진입점 안내 없음",
-               "no CLAUDE.md or AGENTS.md at the root — no entry-point briefing"),
+    "a.root": ("루트에 CLAUDE.md·AGENTS.md·GEMINI.md가 없음 — 진입점 안내 없음",
+               "no CLAUDE.md, AGENTS.md, or GEMINI.md at the root — no entry-point briefing"),
     "b.none": ("context 파일이 하나도 없음", "no context files at all"),
     "b.long": ("100줄을 넘는 context {n}건: {items}", "{n} context files over 100 lines: {items}"),
     "b.quick": ("bash 코드 블록이 적음 — 바로 쓸 명령을 넣을 것", "too few bash code blocks — add ready-to-run commands"),
@@ -72,8 +73,8 @@ MSG: dict[str, tuple[str, str]] = {
     "b.nonobvious": ("Why·Note·Gotcha처럼 숨은 규칙을 알리는 표시가 적음",
                      "too few hidden-rule markers like Why/Note/Gotcha"),
     "b.crossref": ("관련 module·context로 가는 링크가 적음", "too few cross-links between related modules / context"),
-    "c.store": ("MEMORY.md·ADR·docs/decisions가 없음 — 결정 이유를 남길 곳이 없음",
-                "no MEMORY.md / ADR / docs/decisions — nowhere to keep decisions"),
+    "c.store": ("MEMORY.md·ADR·docs/decisions·에이전트 규칙 폴더가 없음 — 결정 이유를 남길 곳이 없음",
+                "no MEMORY.md / ADR / docs/decisions / agent rules — nowhere to keep decisions"),
     "c.deps": ("module 절반 이상에 의존성 절이 없음", "dependencies section missing in more than half of modules"),
     "c.patterns": ("module 절반 이상에 '흔한 수정 방법' 절이 없음",
                    "common modification patterns section missing in more than half of modules"),
@@ -138,7 +139,7 @@ class Module:
     code_files: int
     has_context: bool
     context_file: Path | None = None
-    context_kind: str = ""  # "CLAUDE.md" | "AGENTS.md" | "README.md" | ""
+    context_kind: str = ""  # "CLAUDE.md" | "AGENTS.md" | "GEMINI.md" | "README.md" | ""
 
 
 @dataclass
@@ -269,6 +270,69 @@ def pick_context_file(d: Path) -> tuple[Path | None, str]:
     return None, ""
 
 
+def find_agent_rule_files(repo: Path) -> list[Path]:
+    """3-에이전트(.agents/rules, .claude/rules, .codex/instructions.md) 규칙 파일을 찾는다."""
+    candidates: list[Path] = []
+    for pattern in (".agents/rules/**/*.md", ".claude/rules/**/*.md"):
+        candidates.extend(sorted(p for p in repo.glob(pattern) if p.is_file()))
+    codex_inst = repo / ".codex" / "instructions.md"
+    if codex_inst.is_file():
+        candidates.append(codex_inst)
+    out: list[Path] = []
+    seen: set[Path] = set()
+    for p in candidates:
+        resolved = p.resolve()
+        if resolved not in seen:
+            seen.add(resolved)
+            out.append(p)
+    return out
+
+
+def has_meaningful_agent_dir(repo: Path, dirname: str) -> bool:
+    """런타임 잔여물(.cc-writes 등)만 있는 빈 에이전트 폴더를 제외하고 실제 설정이 있는지 본다."""
+    d = repo / dirname
+    if not d.is_dir():
+        return False
+    if dirname == ".claude":
+        markers = ("settings.json", "rules", "skills", "hooks", "commands", "agents")
+        return any((d / m).exists() for m in markers) or bool(list(d.glob("memory*")))
+    if dirname == ".codex":
+        markers = ("config.toml", "instructions.md", "skills")
+        return any((d / m).exists() for m in markers) or bool(list(d.glob("memory*")))
+    if dirname == ".agents":
+        markers = ("rules", "skills", "rules.json", "skills.json", "plugins.json", "workflows")
+        return any((d / m).exists() for m in markers) or bool(list(d.glob("memory*")))
+    return False
+
+
+def find_agent_configs(repo: Path) -> dict[str, Any]:
+    """Claude Code · Codex · Antigravity 프로젝트 설정·규칙·스킬을 탐지한다."""
+    rule_files = [p.relative_to(repo).as_posix() for p in find_agent_rule_files(repo)]
+    skill_dirs: list[str] = []
+    seen_skills: set[Path] = set()
+    for pattern in (".claude/skills/*/SKILL.md", ".agents/skills/*/SKILL.md", ".codex/skills/*/SKILL.md"):
+        for p in sorted(repo.glob(pattern)):
+            if p.is_file() and p.parent.resolve() not in seen_skills:
+                seen_skills.add(p.parent.resolve())
+                skill_dirs.append(p.parent.relative_to(repo).as_posix())
+    config_dirs = [d for d in AGENT_CONFIG_DIRS if has_meaningful_agent_dir(repo, d)]
+    root_entries = [name for name in PRIMARY_CONTEXT if (repo / name).exists()]
+    supported: list[str] = []
+    if (repo / "CLAUDE.md").exists() or ".claude" in config_dirs:
+        supported.append("claude")
+    if (repo / "AGENTS.md").exists() or ".codex" in config_dirs:
+        supported.append("codex")
+    if (repo / "AGENTS.md").exists() or (repo / "GEMINI.md").exists() or ".agents" in config_dirs:
+        supported.append("antigravity")
+    return {
+        "supported_agents": supported,
+        "root_entries": root_entries,
+        "config_dirs": config_dirs,
+        "rule_files": rule_files,
+        "skill_dirs": sorted(skill_dirs),
+    }
+
+
 def find_all_context_files(repo: Path) -> list[Path]:
     out: list[Path] = []
     seen: set[Path] = set()  # CLAUDE.md -> AGENTS.md 링크를 두 번 세지 않는다
@@ -279,6 +343,10 @@ def find_all_context_files(repo: Path) -> list[Path]:
             if f in CONTEXT_FILES and p.resolve() not in seen:
                 seen.add(p.resolve())
                 out.append(p)
+    for p in find_agent_rule_files(repo):
+        if p.resolve() not in seen:
+            seen.add(p.resolve())
+            out.append(p)
     return out
 
 
@@ -298,7 +366,7 @@ def ref_exists(ref: str, ctx: Path, repo: Path) -> bool:
 
 
 def find_root_context(repo: Path) -> Path | None:
-    """루트 진입점. CLAUDE.md와 AGENTS.md를 똑같이 본다."""
+    """루트 진입점. CLAUDE.md·AGENTS.md·GEMINI.md를 똑같이 본다."""
     for name in PRIMARY_CONTEXT:
         p = repo / name
         if p.exists():
@@ -330,7 +398,7 @@ def file_mtime(p: Path) -> float:
 # ----------------------------------------------------------------------------
 # A. Navigation Coverage
 # ----------------------------------------------------------------------------
-def score_a(modules: list[Module], root_context: Path | None) -> CategoryScore:
+def score_a(modules: list[Module], root_context: Path | None, agent_configs: dict[str, Any] | None = None) -> CategoryScore:
     total = len(modules)
     covered = sum(1 for m in modules if m.has_context)
     coverage = covered / total if total else 0.0
@@ -348,6 +416,7 @@ def score_a(modules: list[Module], root_context: Path | None) -> CategoryScore:
     if root_context is None:
         findings.append(msg("a.root"))
 
+    cfg = agent_configs or {}
     return CategoryScore(
         name="AI Navigation & Coverage",
         score=pts,
@@ -357,6 +426,10 @@ def score_a(modules: list[Module], root_context: Path | None) -> CategoryScore:
             "covered_modules": covered,
             "coverage_ratio": round(coverage, 3),
             "root_context": root_context.name if root_context else None,
+            "supported_agents": cfg.get("supported_agents", []),
+            "agent_config_dirs": cfg.get("config_dirs", []),
+            "agent_rule_files": len(cfg.get("rule_files", [])),
+            "agent_skill_dirs": len(cfg.get("skill_dirs", [])),
         },
         findings=findings,
     )
@@ -443,17 +516,23 @@ def score_c(modules: list[Module], repo: Path) -> CategoryScore:
     if not modules:
         return CategoryScore(name="Tribal Knowledge Externalization", score=0, max=20)
 
-    # Detect MEMORY.md / ADR / decisions
+    # Detect MEMORY.md / ADR / decisions / 3-agent memory & modular rules
     has_memory = (repo / "MEMORY.md").exists()
-    # Check Claude Code memory dir for project
-    claude_mem_dir_hits = list(repo.glob(".claude/memory*"))
+    agent_mem_hits = (
+        list(repo.glob(".claude/memory*"))
+        + list(repo.glob(".agents/memory*"))
+        + list(repo.glob(".codex/memory*"))
+    )
+    agent_rule_hits = [p for p in find_agent_rule_files(repo) if p.stat().st_size > 0]
     adr_dirs = [
         repo / "docs" / "adr",
         repo / "docs" / "decisions",
         repo / "adr",
     ]
     has_adr = any(d.exists() for d in adr_dirs)
-    has_tribal_store = has_memory or has_adr or bool(claude_mem_dir_hits)
+    has_agent_memory = bool(agent_mem_hits)
+    has_agent_rules = bool(agent_rule_hits)
+    has_tribal_store = has_memory or has_adr or has_agent_memory or has_agent_rules
 
     # Per-module Q1-Q4 from context file content
     q_pass = [0, 0, 0, 0, 0]  # Q1..Q5
@@ -500,6 +579,9 @@ def score_c(modules: list[Module], repo: Path) -> CategoryScore:
         evidence={
             "memory_md": has_memory,
             "adr": has_adr,
+            "agent_memory": has_agent_memory,
+            "agent_rules": has_agent_rules,
+            "tribal_store": has_tribal_store,
             "modules_total": n,
             "q1_owns": q_pass[0],
             "q2_patterns": q_pass[1],
@@ -715,7 +797,7 @@ def score_f(modules: list[Module], repo: Path) -> CategoryScore:
     # CI / hook validators
     workflows = list((repo / ".github" / "workflows").glob("*.yml")) + list((repo / ".github" / "workflows").glob("*.yaml")) if (repo / ".github" / "workflows").exists() else []
     ctx_validation_workflow = any(
-        re.search(r"context|docs|claude|adr|reference", read_text(w), re.IGNORECASE)
+        re.search(r"context|docs|claude|agents|gemini|codex|adr|reference", read_text(w), re.IGNORECASE)
         for w in workflows
     )
     hook_validates_paths = (repo / ".husky" / "pre-commit").exists() or (repo / ".husky" / "pre-push").exists()
@@ -768,9 +850,9 @@ def score_g(repo: Path) -> CategoryScore:
     metric_files = list(repo.glob("**/agent-results.json")) + list(repo.glob("**/.skill-eval.json"))
     metric_files = [m for m in metric_files if not inside_ignored(m, repo)]
     has_telemetry_hint = any(
-        re.search(r"telemetry|opentelemetry|claude.*session|agent.*log",
+        re.search(r"telemetry|opentelemetry|(?:claude|codex|gemini|antigravity).*session|agent.*log",
                   read_text(p), re.IGNORECASE)
-        for p in (repo / "CLAUDE.md", repo / "README.md", repo / "AGENTS.md")
+        for p in (repo / name for name in CONTEXT_FILES)
         if p.exists()
     )
 
@@ -864,8 +946,8 @@ def derive_actions(report_partial: dict[str, CategoryScore], modules: list[Modul
             priority=7 / 2.0,
         ))
 
-    # C — no MEMORY/ADR
-    if not C.evidence.get("memory_md") and not C.evidence.get("adr"):
+    # C — no MEMORY/ADR/agent rules
+    if not C.evidence.get("tribal_store", C.evidence.get("memory_md") or C.evidence.get("adr")):
         actions.append(Action(
             title=msg("act.c.t"),
             category="C",
@@ -978,10 +1060,11 @@ def build_report(repo: Path, lang: str = "ko") -> Report:
     modules = find_core_modules(repo)
     context_files = find_all_context_files(repo)
     root_context = find_root_context(repo)
+    agent_configs = find_agent_configs(repo)
     large_files = find_large_files(repo, 300)
 
     cats = {
-        "A": score_a(modules, root_context),
+        "A": score_a(modules, root_context, agent_configs),
         "B": score_b(context_files, repo),
         "C": score_c(modules, repo),
         "D": score_d(repo, context_files),
@@ -999,7 +1082,7 @@ def build_report(repo: Path, lang: str = "ko") -> Report:
             "repo": repo.name,
             "scored_at": datetime.now(timezone.utc).strftime("%Y-%m-%d"),
             "git_branch": git_branch(repo),
-            "rubric_version": "v2.1-100pt",
+            "rubric_version": "v2.2-100pt",
             "lang": _lang,
             "modules_total": len(modules),
             "context_files_total": len(context_files),
@@ -1012,6 +1095,7 @@ def build_report(repo: Path, lang: str = "ko") -> Report:
         insights=insights,
         actions=actions,
         extras={
+            "agent_configs": agent_configs,
             "modules": [
                 {"rel": m.rel, "code_files": m.code_files,
                  "context_file": m.context_file.relative_to(repo).as_posix() if m.context_file else None}
@@ -1046,6 +1130,9 @@ def render_markdown(report: Report) -> str:
     lines.append(f"**Score:** {report.total}/100 · **Grade:** {report.grade}")
     lines.append(f"**Branch:** `{report.meta['git_branch']}` · **Scored:** {report.meta['scored_at']}")
     lines.append(f"**Modules:** {report.meta['modules_total']} · **Context files:** {report.meta['context_files_total']} · **Large files (>300 ln):** {report.meta['large_files_300plus']}")
+    supported = report.extras.get("agent_configs", {}).get("supported_agents", [])
+    if supported:
+        lines.append(f"**Detected agents:** {', '.join(supported)}")
     lines.append("")
 
     lines.append("## Category Scores")

@@ -337,11 +337,116 @@ class ReviewTests(unittest.TestCase):
                 check=True, capture_output=True, text=True).stdout
             self.assertTrue(local.startswith("**🔴 RED · 72/100 · 머지 보류"))
             self.assertIn("로컬 리뷰 / Local review", local)
+            self.assertIn("### 인라인 지적 / Inline findings", local)
+            self.assertIn("`store/payments/charge.py:6`", local)
+            self.assertIn("[R-01]", local)
             before = (out / "pr-payment.html").read_bytes()
             subprocess.run(args, check=True, capture_output=True)
             self.assertEqual((out / "pr-payment.html").read_bytes(), before)
             remote = subprocess.check_output(["git", "-C", str(out / "tiny-store"), "remote"])
             self.assertEqual(remote, b"")
+
+    def test_local_review_md_validates_rule_ids_and_warns_unknown(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp)
+            subprocess.run([sys.executable, "-I", str(ROOT / "examples" / "demo.py"), "--out", tmp],
+                           check=True, capture_output=True, text=True)
+            cmd = [
+                sys.executable, "-I", str(ROOT / "kit" / "review.py"), "local", str(out / "tiny-store"),
+                "--base", "main", "--head", "fix/payment-minimum",
+                "--review-json", str(ROOT / "examples" / "payment-review.json"),
+                "--review-md", str(out / "REVIEW.md"),
+            ]
+            as_md = subprocess.run([*cmd, "--markdown"], check=True, capture_output=True, text=True)
+            self.assertIn("REVIEW.md 사용 / Local review · used REVIEW.md", as_md.stdout)
+            self.assertEqual(as_md.stderr, "")
+            as_json = json.loads(subprocess.run(cmd, check=True, capture_output=True, text=True).stdout)
+            self.assertEqual(as_json["review_md"]["cited_rules"], ["R-01"])
+            self.assertIn("R-01", as_json["review_md"]["rules"])
+            self.assertNotIn("unknown_rules", as_json["review_md"])
+
+            bad_review = json.loads((ROOT / "examples" / "payment-review.json").read_text(encoding="utf-8"))
+            bad_review["comments"][0]["body"] = "[R-99] Unknown rule citation."
+            bad_path = out / "bad-review.json"
+            bad_path.write_text(json.dumps(bad_review, ensure_ascii=False), encoding="utf-8")
+            warned = subprocess.run(
+                [sys.executable, "-I", str(ROOT / "kit" / "review.py"), "local", str(out / "tiny-store"),
+                 "--base", "main", "--head", "fix/payment-minimum",
+                 "--review-json", str(bad_path), "--review-md", str(out / "REVIEW.md")],
+                check=True, capture_output=True, text=True,
+            )
+            self.assertIn("R-99", warned.stderr)
+            self.assertEqual(json.loads(warned.stdout)["review_md"]["unknown_rules"], ["R-99"])
+
+    def test_review_md_repo_dir_reads_local_commits_and_keeps_rules(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            repo = root / "repo"
+            repo.mkdir()
+            env = {
+                "GIT_AUTHOR_NAME": "Test", "GIT_AUTHOR_EMAIL": "test@example.com",
+                "GIT_COMMITTER_NAME": "Test", "GIT_COMMITTER_EMAIL": "test@example.com",
+                "PATH": subprocess.os.environ.get("PATH", ""),
+            }
+            subprocess.run(["git", "init", "-q", "-b", "main", str(repo)], check=True, env=env)
+            (repo / "static").mkdir()
+            (repo / "static" / "style.css").write_text("a { color: red; }\n", encoding="utf-8")
+            subprocess.run(["git", "-C", str(repo), "add", "."], check=True, env=env)
+            subprocess.run(["git", "-C", str(repo), "commit", "-q", "-m", "style: tweak link"], check=True, env=env)
+            (repo / "auth").mkdir()
+            (repo / "auth" / "session.py").write_text("def verify(token):\n    return bool(token)\n", encoding="utf-8")
+            subprocess.run(["git", "-C", str(repo), "add", "."], check=True, env=env)
+            subprocess.run(["git", "-C", str(repo), "commit", "-q", "-m", "feat: add auth session check"], check=True, env=env)
+
+            out_md = root / "REVIEW.md"
+            cmd = [
+                sys.executable, "-I", str(ROOT / "kit" / "review.py"), "review-md",
+                "--repo-dir", str(repo), "--days", "30", "--limit", "10", "--out", str(out_md),
+            ]
+            subprocess.run(cmd, check=True, capture_output=True, text=True)
+            first = out_md.read_text(encoding="utf-8")
+            self.assertIn("커밋 2건 / 2 commits", first)
+            self.assertIn("| 커밋 / Commit | 상태 / State |", first)
+            self.assertIn("auth/session.py · 🔴 72", first)
+            self.assertLess(first.index("feat: add auth session check"), first.index("style: tweak link"))
+
+            out_md.write_text(
+                first.replace(review.KEPT[review.RULES], "- **R-01** · `auth/` · Always verify token."),
+                encoding="utf-8",
+            )
+            subprocess.run(cmd, check=True, capture_output=True, text=True)
+            rebuilt = out_md.read_text(encoding="utf-8")
+            self.assertIn("- **R-01** · `auth/` · Always verify token.", rebuilt)
+
+    def test_local_pr_json_scores_and_renders_without_git(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            snap = root / "pr-snapshot.json"
+            snap.write_text(json.dumps(PR, ensure_ascii=False), encoding="utf-8")
+            rules = root / "REVIEW.md"
+            rules.write_text("## 규칙 / Rules\n\n- **R-01** · `store/payments/charge.py` · Keep `<`.\n", encoding="utf-8")
+            rev = root / "review.json"
+            rev.write_text(
+                json.dumps({
+                    **MODEL_REVIEW,
+                    "comments": [{
+                        "path": PAYMENT_FILE["filename"], "line": 6,
+                        "severity": "blocking", "body": "[R-01] Keep strict minimum check.",
+                    }],
+                }, ensure_ascii=False),
+                encoding="utf-8",
+            )
+            result = subprocess.run(
+                [sys.executable, "-I", str(ROOT / "kit" / "review.py"), "local",
+                 "--pr-json", str(snap), "--review-json", str(rev),
+                 "--review-md", str(rules), "--markdown"],
+                check=True, capture_output=True, text=True,
+            )
+            self.assertTrue(result.stdout.startswith("**🔴 RED · 72/100 · 머지 보류"))
+            self.assertIn("REVIEW.md 사용 / Local review · used REVIEW.md", result.stdout)
+            self.assertIn("### 인라인 지적 / Inline findings", result.stdout)
+            self.assertIn("[R-01] Keep strict minimum check.", result.stdout)
+            self.assertEqual(result.stderr, "")
 
 
 if __name__ == "__main__":

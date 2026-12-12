@@ -150,8 +150,11 @@ def diff_rows(patch):
 
 
 def incomplete_patch(file):
-    if file.get("binary") or ("binary" not in file and not file.get("patch")
-                              and file.get("status") != "renamed"):
+    if file.get("binary"):
+        return True
+    if file.get("patch_complete"):
+        return False
+    if "binary" not in file and not file.get("patch") and file.get("status") != "renamed":
         return True
     expected = file["additions"] + file["deletions"]
     actual = sum(kind in {"add", "del"} for kind, *_ in diff_rows(file.get("patch") or ""))
@@ -394,17 +397,87 @@ def kept_sections(previous):
     return kept
 
 
-def report(prs, source, previous=""):
+def parse_rule_ids(text):
+    """Extract defined rule IDs such as R-01 from REVIEW.md."""
+    seen, ordered = set(), []
+    for match in re.finditer(r"(?m)^\s*[-*]\s+\*\*([A-Za-z]+-?\d+)\*\*", text):
+        rule_id = match.group(1)
+        if rule_id not in seen:
+            seen.add(rule_id)
+            ordered.append(rule_id)
+    return ordered
+
+
+def cited_rule_ids(review):
+    """Extract cited bracketed rule IDs such as [R-01] from a review dict."""
+    texts = [comment.get("body", "") for comment in (review or {}).get("comments", [])]
+    texts += (review or {}).get("unanchored_blockers", [])
+    return sorted({match.group(1) for text in texts for match in re.finditer(r"\[([A-Za-z]+-\d+)\]", text)})
+
+
+def read_local_commits(repo, days, limit=20):
+    """Collect recent non-merge commits from a local Git checkout for REVIEW.md."""
+    try:
+        inside = git(repo, "rev-parse", "--is-inside-work-tree").decode().strip()
+    except subprocess.CalledProcessError as error:
+        raise ValueError("Could not read local Git repository. Check --repo-dir.") from error
+    if inside != "true":
+        raise ValueError("Path is not inside a Git working tree. Check --repo-dir.")
+    cutoff = datetime.now(timezone.utc) - timedelta(days=days)
+    raw = git(
+        repo, "log", f"--since={cutoff.isoformat()}", "--no-merges", f"-n{limit}",
+        "--format=%H%x1f%h%x1f%s%x1f%b%x1e",
+    ).decode("utf-8", errors="replace")
+    entries = []
+    for index, record in enumerate(raw.split("\x1e"), start=1):
+        record = record.strip("\n")
+        if not record:
+            continue
+        parts = record.split("\x1f", 3)
+        if len(parts) < 4:
+            continue
+        full_sha, short_sha, subject, body = parts
+        stats = git(
+            repo, "diff-tree", "--no-commit-id", "-r", "--root",
+            "--no-ext-diff", "--no-textconv", "--no-renames", "--no-color",
+            "--numstat", "-z", full_sha,
+        )
+        files = []
+        for item in stats.decode("utf-8", errors="replace").split("\0")[:-1]:
+            if "\t" not in item:
+                continue
+            plus, minus, path = item.split("\t", 2)
+            is_binary = plus == "-"
+            files.append({
+                "filename": path,
+                "additions": 0 if is_binary else int(plus),
+                "deletions": 0 if is_binary else int(minus),
+                "binary": is_binary,
+                "patch_complete": not is_binary,
+            })
+        entries.append({
+            "number": index,
+            "ref": short_sha,
+            "title": subject.strip() or short_sha,
+            "body": body.strip(),
+            "state": "commit",
+            "files": files,
+        })
+    return entries
+
+
+def report(prs, source, previous="", *, unit=("PR", "PRs")):
     kept = kept_sections(previous)
     ranked = sorted(prs, key=lambda pr: (-score(pr["files"])["score"], pr["number"]))
     risky, rows = {}, []
     for pr in ranked:
         risk = score(pr["files"])
         signal = SIGNALS[RISK_SIGNALS[risk["grade"]]].split()[0]
+        ref = pr.get("ref") or f"#{pr['number']}"
         if risk["grade"] != "low":
             for file in pr["files"]:
                 entry = risky.setdefault(file["filename"], [risk["score"], signal, []])
-                entry[2].append(f"#{pr['number']}")
+                entry[2].append(ref)
         description = next((line for line in (pr.get("body") or "").splitlines() if line.strip()), "")
         paths = ", ".join(safe_md(file["filename"]) for file in pr["files"]) or "—"
         question = {
@@ -412,8 +485,12 @@ def report(prs, source, previous=""):
             "medium": "기존 호출 경로에서 예상 동작을 확인할 검사가 있나요?",
             "high": "영향받는 경로의 실패·재시도 사례를 어떤 검사로 확인했나요?",
         }[risk["grade"]]
-        rows.append(f"| #{pr['number']} {safe_md(pr['title'])} | {pr['state']} | {signal} {risk['score']} "
+        rows.append(f"| {ref} {safe_md(pr['title'])} | {pr['state']} | {signal} {risk['score']} "
                     f"| {paths} | {safe_md(description or pr['title'])} | {question} |")
+    unit_ko, unit_en = unit
+    first_col = "커밋 / Commit" if unit_en == "commits" else "PR"
+    empty_risky = (f"- 최근 {unit_ko}에 MEDIUM 이상 경로 없음 / None"
+                   if unit_en == "commits" else "- 최근 PR에 MEDIUM 이상 경로 없음 / None")
     lines = [
         "# REVIEW.md", "",
         "이 저장소의 PR을 리뷰할 때 지킬 규칙이에요. PR Review Lite의 Codex 리뷰는 기본 브랜치의 이 파일을 읽고, "
@@ -423,11 +500,11 @@ def report(prs, source, previous=""):
         RULES, "", kept[RULES], "", CHECKS, "", kept[CHECKS], "",
         "## 위험 경로 / Risky paths", "",
         *([f"- {safe_md(path)} · {signal} {points} · {', '.join(numbers)}"
-           for path, (points, signal, numbers) in risky.items()] or ["- 최근 PR에 MEDIUM 이상 경로 없음 / None"]),
+           for path, (points, signal, numbers) in risky.items()] or [empty_risky]),
         "", "## 있었던 일 / History", "",
-        "| PR | 상태 / State | 위험 / Risk | 바뀐 곳 / Files | 의도 / Intent | 물을 것 / Question |",
+        f"| {first_col} | 상태 / State | 위험 / Risk | 바뀐 곳 / Files | 의도 / Intent | 물을 것 / Question |",
         "| --- | --- | --- | --- | --- | --- |", *rows,
-        "", "## 근거 / Source", "", f"PR {len(prs)}건 / {len(prs)} PRs · {source}",
+        "", "## 근거 / Source", "", f"{unit_ko} {len(prs)}건 / {len(prs)} {unit_en} · {source}",
     ]
     return "\n".join(lines) + "\n"
 
@@ -613,10 +690,11 @@ def github_review(repo, number, expected_head, *, post, merge_if_ready=False, wa
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     actions = parser.add_subparsers(dest="action", required=True)
-    local = actions.add_parser("local", help="read an existing local Git diff")
-    local.add_argument("repo", type=Path)
-    local.add_argument("--base", required=True)
-    local.add_argument("--head", required=True)
+    local = actions.add_parser("local", help="read a local Git diff or a saved PR snapshot JSON")
+    local.add_argument("repo", nargs="?", type=Path, help="local Git repository path (omit with --pr-json)")
+    local.add_argument("--base", help="base ref for local Git diff")
+    local.add_argument("--head", help="head ref for local Git diff")
+    local.add_argument("--pr-json", type=Path, help="saved PR snapshot JSON (for offline or git-free runs)")
     local.add_argument("--number", type=int, default=1)
     local.add_argument("--title", help="PR title (defaults to the head commit subject)")
     local.add_argument("--body", default="")
@@ -624,12 +702,18 @@ def main():
     review_input.add_argument("--fixture", type=Path, help="use example Codex output without network")
     review_input.add_argument("--review-json", type=Path,
                               help="render your own review JSON (same shape as the Codex output)")
-    local.add_argument("--markdown", action="store_true", help="print the color table instead of JSON")
-    md = actions.add_parser("review-md", help="write one report for open and recent PRs")
+    local.add_argument("--review-md", type=Path,
+                       help="optional path to REVIEW.md rules file (checks cited [R-XX] rule IDs without modifying the target repo)")
+    local.add_argument("--markdown", action="store_true", help="print the color table and inline findings instead of JSON")
+    md = actions.add_parser("review-md", help="write one report for open and recent PRs or local commits")
     inputs = md.add_mutually_exclusive_group(required=True)
     inputs.add_argument("--repo", help="GitHub owner/repo; read-only")
+    inputs.add_argument("--repo-dir", type=Path,
+                        help="local Git repository root (for repos without GitHub PRs or offline use)")
     inputs.add_argument("--local-json", nargs="+", type=Path)
     md.add_argument("--days", type=int, default=30)
+    md.add_argument("--limit", type=int, default=20,
+                    help="max recent commits to inspect with --repo-dir (default: 20)")
     md.add_argument("--out", type=Path, default=Path("REVIEW.md"))
     remote = actions.add_parser("github", help="review a specific GitHub PR head")
     remote.add_argument("repo")
@@ -643,28 +727,65 @@ def main():
     args = parser.parse_args()
     try:
         if args.action == "local":
-            pr = local_pr(args.repo, args.base, args.head, args.number, args.title, args.body)
+            if args.pr_json:
+                if args.repo is not None or args.base is not None or args.head is not None:
+                    parser.error("--pr-json cannot be combined with repo, --base, or --head")
+                pr = json.loads(args.pr_json.read_text(encoding="utf-8"))
+                if not isinstance(pr, dict) or not isinstance(pr.get("files"), list):
+                    raise ValueError("PR snapshot JSON must be an object with a files list.")
+            else:
+                if args.repo is None or not args.base or not args.head:
+                    parser.error("pass REPO --base BASE --head HEAD, or --pr-json FILE")
+                pr = local_pr(args.repo, args.base, args.head, args.number, args.title, args.body)
             pr["risk"] = score(pr["files"])
             reviewed = args.fixture or args.review_json
             if reviewed:
-                pr["review"] = validate_review(json.loads(reviewed.read_text()), pr["files"], allow_legacy=True)
+                pr["review"] = validate_review(json.loads(reviewed.read_text(encoding="utf-8")), pr["files"], allow_legacy=True)
                 pr["review_source"] = "예시 출력 / Example output" if args.fixture else "로컬 리뷰 / Local review"
+            if args.review_md:
+                rules_text = args.review_md.read_text(encoding="utf-8")
+                defined = parse_rule_ids(rules_text)
+                cited = cited_rule_ids(pr.get("review"))
+                unknown = sorted(set(cited) - set(defined))
+                pr["review_md"] = {"path": str(args.review_md), "rules": defined, "cited_rules": cited}
+                if unknown:
+                    pr["review_md"]["unknown_rules"] = unknown
+                    print(f"Warning: cited rule IDs not found in REVIEW.md: {', '.join(unknown)}", file=sys.stderr)
+                if args.fixture:
+                    pr["review_source"] = "예시 출력 · REVIEW.md 사용 / Example output · used REVIEW.md"
+                elif args.review_json:
+                    pr["review_source"] = "로컬 리뷰 · REVIEW.md 사용 / Local review · used REVIEW.md"
+                else:
+                    pr["review_source"] = "위험 점수만 · REVIEW.md 확인 / Risk only · REVIEW.md loaded"
             if args.markdown:
                 print(review_md(pr["risk"], pr.get("review"), pr.get("review_source", "위험 점수만 / Risk only")))
+                comments = (pr.get("review") or {}).get("comments", [])
+                if comments:
+                    print("\n### 인라인 지적 / Inline findings\n")
+                    for comment in comments:
+                        print(f"- `{comment['path']}:{comment['line']}` — **{inline_label(comment)}** · {comment['body']}")
             else:
                 print(json.dumps(pr, ensure_ascii=False, indent=2))
         elif args.action == "review-md":
             if args.days < 0:
                 parser.error("--days must be nonnegative")
+            if args.limit < 1:
+                parser.error("--limit must be positive")
+            unit = ("PR", "PRs")
             if args.local_json:
-                prs = [json.loads(path.read_text()) for path in args.local_json]
+                prs = [json.loads(path.read_text(encoding="utf-8")) for path in args.local_json]
                 source = "로컬 스냅숏 / local snapshots"
+            elif args.repo_dir:
+                prs = read_local_commits(args.repo_dir, args.days, args.limit)
+                unit = ("커밋", "commits")
+                source = (f"로컬 저장소 최근 {args.days}일 커밋(최대 {args.limit}건) / "
+                          f"local Git commits in the last {args.days} days (up to {args.limit})")
             else:
                 prs = read_recent(args.repo, args.days)
                 source = (f"`{args.repo}` 열린 PR 전체와 최근 {args.days}일 안에 업데이트된 닫힌 PR / "
                           f"all open PRs and closed PRs updated in the last {args.days} days")
             previous = args.out.read_text(encoding="utf-8") if args.out.is_file() else ""
-            content = report(prs, source, previous)
+            content = report(prs, source, previous, unit=unit)
             try:
                 args.out.write_text(content, encoding="utf-8")
             except OSError:
