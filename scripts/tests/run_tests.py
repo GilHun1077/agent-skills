@@ -106,5 +106,26 @@ class SyncSkillsTest(unittest.TestCase):
         self.assertTrue((proj / ".claude/skills/alpha").is_symlink())
 
 
+class SkillsBoardTest(unittest.TestCase):
+    def test_board_snapshot_outputs_valid_json(self) -> None:
+        repo_root = HERE.parent.parent
+        board_script = HERE.parent / "skills_board.py"
+        r = subprocess.run(
+            [sys.executable, "-I", str(board_script), "--stdout", "--repo-root", str(repo_root)],
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(r.returncode, 0, r.stderr)
+        data = json.loads(r.stdout)
+        self.assertEqual(data["metrics"]["total_skills"], 12)
+        self.assertGreaterEqual(data["metrics"]["evaluated"], 2)
+        names = {s["name"] for s in data["skills"]}
+        self.assertIn("ai-readiness-cartography", names)
+        self.assertIn("pr-review-lite", names)
+        self.assertIn("skill-evaluator", names)
+        self.assertTrue(data["attention"])
+        self.assertTrue(data["eval_timeline"])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
