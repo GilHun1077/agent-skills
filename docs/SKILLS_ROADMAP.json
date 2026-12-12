@@ -51,8 +51,13 @@
       },
       {
         "date": "2026-12-12",
-        "title": "skill-evaluator 3-에이전트 어댑터 구현 (--agent claude|codex|antigravity)",
-        "detail": "동일 eval_criteria.yaml을 세 에이전트에서 격리 실행하고 같은 독립 채점자로 비교(24/24 교차 평가 실측 완료)"
+        "title": "skill-evaluator 3-에이전트 어댑터 및 서브에이전트 lineage 추적 완성",
+        "detail": "--agent claude|codex|antigravity 실행, Antigravity --new-project 격리 + child transcript 파싱, Codex child 세션 롤아웃 추적, --case 필터 추가 (61/61 테스트, 4개 스킬 3-에이전트 교차평가 51/51 PASS)"
+      },
+      {
+        "date": "2026-12-12",
+        "title": "그룹 B 핵심 2종(codex-review · workflow-orchestrator) 3-에이전트 완벽 호환화",
+        "detail": "codex-review v2.0.0 양방향 리뷰어(--reviewer codex|claude|antigravity, 50/50 테스트, 12/12 교차평가 PASS) 및 workflow-orchestrator v1.6.0 3-에이전트 튜닝(15/15 교차평가 PASS, Claude A등급 · Antigravity -19.5% 시간 단축)"
       },
       {
         "date": "2026-12-12",
@@ -64,16 +69,16 @@
       {
         "id": "C-01",
         "priority": "P1",
-        "status": "진행 예정",
-        "title": "나머지 10개 스킬 단계적 eval_criteria.yaml 구축 및 Ablation 검증",
-        "detail": "현재 2/12 스킬만 행동 평가 완료. 그룹 B 핵심 스킬부터 기준 작성 → with vs without ablation으로 실제 효용 확인 후 유지/은퇴 판정"
+        "status": "진행 중 (4/12 완료)",
+        "title": "나머지 8개 스킬 단계적 eval_criteria.yaml 구축 및 Ablation 검증",
+        "detail": "현재 4/12 스킬(ai-readiness-cartography, pr-review-lite, codex-review, workflow-orchestrator) 3-에이전트 교차평가 완료. 남은 스킬 기준 작성 → with vs without ablation으로 효용 확인 후 유지/은퇴 판정"
       },
       {
         "id": "C-02",
         "priority": "P1",
-        "status": "진행 예정",
-        "title": "그룹 B·C 스킬 3-에이전트 완벽 호환화",
-        "detail": "codex-review 양방향화, workflow-orchestrator 3-에이전트 튜닝, chief-of-staff Antigravity 워커 라우팅, 세션 분석 스킬 확장 여부 결정"
+        "status": "진행 중 (3개 남음)",
+        "title": "남은 그룹 B·C 스킬 3-에이전트 완벽 호환화",
+        "detail": "codex-review·workflow-orchestrator 완료. 남음: chief-of-staff(Antigravity 워커 라우팅), disk-cleanup-analyzer(Codex·Antigravity 세션 보호), improve-token-efficiency(확장 vs Claude 전용/은퇴 판단)"
       },
       {
         "id": "C-03",
@@ -99,11 +104,6 @@
     ]
   },
   "new_skill_candidates": [
-    {
-      "name": "cross-model-review (또는 codex-review 확장)",
-      "priority": "P1",
-      "idea": "현재 에이전트(Claude/Codex/Antigravity)를 자동 판별해 반드시 다른 제공사 모델에게 코드·계획 리뷰를 의뢰"
-    },
     {
       "name": "project-bootstrap / verify-gate (후보)",
       "priority": "P2",
@@ -181,10 +181,12 @@
       "usage_cli": "uv run skill-evaluator/scripts/evaluate.py <SKILL> --criteria <YAML> --agent claude|codex|antigravity --quick --yes",
       "improvements_done": [
         "v1.2: --agent codex(codex exec --json, 격리 CODEX_HOME) 및 --agent antigravity(agy stream-json --sandbox) 어댑터 구현",
-        "doctor 3-에이전트 상태 점검, compare 에이전트 라벨/환경 대조 및 revision=None 버그 수정 (+6 테스트, 59/59 OK)",
-        "argument-hint 제거로 skills-lint 경고 0 달성, ruff·mypy·실측 3-에이전트 교차 평가 24/24 검증"
+        "doctor 3-에이전트 상태 점검, compare 에이전트 라벨/환경 대조 및 revision=None 버그 수정",
+        "Antigravity --new-project 격리 + child transcript lineage 파싱, Codex child 세션 롤아웃 lineage 파싱 및 --case 필터 추가 (61/61 OK, ruff·mypy 0)",
+        "argument-hint 제거로 skills-lint 경고 0 달성, 4개 스킬 3-에이전트 교차평가 51/51 검증"
       ],
       "next_plan": [
+        "stage_agent_workspace() 스테이징 시 대상 스킬의 evals/ 폴더 제외(평가 중 채점 기준·픽스처 열람 방지)",
         "Codex·Antigravity용 Bash/MCP mock 프록시 필요성 검토",
         "with-skill vs without-skill(ablation) 비교 모드 확장으로 스킬 은퇴 판정 자동화"
       ]
@@ -236,48 +238,52 @@
     },
     "codex-review": {
       "group": "검증한다",
-      "tier": "B",
-      "lifecycle": "전환·재설계",
-      "priority": "P1",
+      "tier": "A",
+      "lifecycle": "유지·진화",
+      "priority": "P2",
       "agents": {
         "claude": "full",
-        "codex": "na",
+        "codex": "full",
         "antigravity": "full"
       },
-      "summary": "다른 제공사 모델(Codex CLI)에게 코드·계획·문서 리뷰를 맡기고 돌아온 지적을 근거 확인 뒤에만 반영한다.",
-      "when_to_use": "Claude나 Antigravity에서 작업한 코드·설계에 다른 회사 모델의 독립 리뷰가 필요할 때",
-      "when_not_to_use": "현재 세션이 Codex일 때(동일 모델), 실행하면 바로 답이 나오는 질문, 외부 반출 금지 코드",
-      "usage_prompt": "\"이 변경사항 코덱스한테 리뷰 맡겨줘\"",
-      "usage_cli": "python3 -I codex-review/scripts/codex_review.py --dir <REPO> --prompt '...'",
+      "summary": "다른 제공사 모델(Codex · Claude Code · Antigravity CLI)에게 코드·계획·문서 교차 리뷰를 맡기고 돌아온 지적을 근거 확인 뒤에만 반영한다.",
+      "when_to_use": "지금 세션과 다른 회사 모델의 독립 리뷰가 필요할 때(Claude·Antigravity → codex, Codex → claude|antigravity)",
+      "when_not_to_use": "현재 세션과 같은 제공사 모델로 리뷰할 때, 실행하면 바로 답이 나오는 질문, 외부 반출 금지 코드",
+      "usage_prompt": "\"이 변경사항 다른 회사 모델로 교차 리뷰 맡겨줘\"",
+      "usage_cli": "python3 -I codex-review/scripts/codex_review.py --reviewer codex|claude|antigravity --prompt r1.md --cd <REPO> --dry-run",
       "improvements_done": [
-        "3-에이전트 심볼릭 링크 배포 완료(기존 단위 테스트 37개 통과)"
+        "v2.0.0: --reviewer codex|claude|antigravity 양방향 교차 리뷰 확장 및 CODEX_REVIEW_REVIEWER·CLAUDE_BIN·AGY_BIN 지원 (50/50 단위 테스트 OK)",
+        "3-리뷰어 라이브 --ping 검증 및 sumi 커밋 c1925db3 읽기 전용 파일럿 완료(지적 3건 원문 대조 확인)",
+        "evals/eval_criteria.yaml(BASIC 4사례) 구축 및 3-에이전트 교차평가 완료: Claude 4.41 · Antigravity 4.36 · Codex 4.17 (12/12 PASS)"
       ],
       "next_plan": [
-        "양방향 교차 모델 리뷰로 확장: Codex 세션에서는 Claude/Antigravity를 호출하도록 어댑터 확장",
-        "eval_criteria.yaml 작성 및 3-에이전트 교차 평가 진행"
+        "실전 프로젝트에서 라운드 2~3 반복 리뷰 시 놓친 오탐·보안 엣지케이스를 eval 회귀 테스트로 축적",
+        "antigravity CLI가 웹 검색 제어/stdin 프롬프트를 지원하면 web_search 격리 및 100KB 제한 개선"
       ]
     },
     "workflow-orchestrator": {
       "group": "맡긴다",
-      "tier": "B",
-      "lifecycle": "보강 예정",
-      "priority": "P1",
+      "tier": "A",
+      "lifecycle": "유지·진화",
+      "priority": "P2",
       "agents": {
         "claude": "full",
-        "codex": "partial",
-        "antigravity": "partial"
+        "codex": "full",
+        "antigravity": "full"
       },
       "summary": "한 소프트웨어 작업을 조사·계획·구현·검증·리뷰로 나눠 subagent에게 끝까지 위임하고 조율자는 근거·의존성·보고만 맡는다.",
       "when_to_use": "단일 프로젝트의 복잡한 구현 작업을 직접 수정 없이 서브에이전트 팀으로 끝까지 위임할 때",
       "when_not_to_use": "여러 프로젝트 우선순위·마감 관제(chief-of-staff 사용), 1~2줄 단순 수정",
       "usage_prompt": "\"이 기능을 orchestrator-only로 조사·구현·검증까지 위임해서 진행해줘\"",
-      "usage_cli": "자연어 위임 스킬 (기존 행동 평가 기준 workflow-orchestrator/evals/eval_criteria.yaml 보유)",
+      "usage_cli": "자연어 위임 스킬 (Claude Agent · Codex spawn_agent · Antigravity invoke_subagent 공용)",
       "improvements_done": [
-        "3-에이전트 심볼릭 링크 배포 완료(원본 행동 평가 사례 10개 포함)"
+        "v1.6.0: 3-에이전트 compatibility 명시, 규칙 문답·단순 읽기 과다 위임 방지 및 결과 보고 원문 인용 강화 (99줄)",
+        "evals/eval_criteria.yaml 3-에이전트 도구명 중립화(행동 엄격도 유지) 및 HISTORY.md 기록",
+        "대표 5사례 3-에이전트 전후 교차평가 완료(15/15 PASS): Claude 4.49(B)→4.59(A), Antigravity 4.55(A)·시간 -19.5%, Codex 4.14(B)·TC-008 향상"
       ],
       "next_plan": [
-        "기존 10개 eval 사례를 Claude · Codex · Antigravity에서 교차 평가해 서브에이전트 도구 차이 확인",
-        "Antigravity(invoke_subagent) 및 Codex 위임 지침 중립화 튜닝"
+        "나머지 5개 사례(TC-003, 005, 007, 009, 010) 포함 전체 10사례 3-에이전트 회귀 검증",
+        "Codex spawn_agent 암호화 브리프 한계를 감안한 검증 근거 보고 패턴 모니터링"
       ]
     },
     "chief-of-staff": {

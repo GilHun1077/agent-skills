@@ -55,7 +55,7 @@ Claude Code 플러그인: `/plugin marketplace add GilHun1077/agent-skills` → 
 
 | 스킬 | 3-에이전트 지원 | 한 줄 |
 |---|---|---|
-| [codex-review](codex-review/README.md) | Claude · Antigravity → Codex | 다른 회사 모델에게 리뷰를 맡기고, 돌아온 지적을 확인한 뒤에만 반영한다 |
+| [codex-review](codex-review/README.md) | Claude · Codex · Antigravity (양방향 교차) | 다른 회사 모델에게 리뷰를 맡기고, 돌아온 지적을 확인한 뒤에만 반영한다 |
 | [pr-review-lite](pr-review-lite/README.md) | Claude · Codex · Antigravity | 저장소 리뷰 규칙 `REVIEW.md`를 만들고, 로컬 브랜치 리뷰(🟢🟠🔴 표) 또는 GitHub Actions PR 리뷰를 설치한다 |
 | [skill-evaluator](skill-evaluator/README.md) | Claude · Codex · Antigravity (`--agent`) | 스킬을 격리된 세션에서 돌려 사례마다 근거와 함께 채점하고 에이전트 간·전후 비교한다 |
 | [eval-writer](eval-writer/README.md) | Claude · Codex · Antigravity(기준 작성) | 스킬의 평가 기준(`eval_criteria.yaml`)을 먼저 쓴다 |
@@ -98,5 +98,5 @@ Claude Code 플러그인: `/plugin marketplace add GilHun1077/agent-skills` → 
 ## 요구 환경
 
 - 스킬은 폴더 전체가 있어야 한다(`SKILL.md`만 복사하지 않는다).
-- `skill-evaluator`·`eval-writer`는 Python 3.11+, `uv`, 인증된 Claude Code가 필요하다. `pr-review-lite`는 Python 3.11+와 Git, 실제 PR을 읽을 때는 로그인된 `gh`가 필요하다. `codex-review`는 로그인된 Codex CLI, `chief-of-staff`는 Git(PR까지 맡기면 로그인된 `gh`), `workflow-orchestrator`는 subagent를 띄울 수 있는 에이전트가 필요하다. `disk-cleanup-analyzer`는 macOS 전용이다. 나머지는 Python 3.9+면 된다(`time-convert`는 시스템 시간대 자료도 쓴다. `into`는 글뿐이라 필요한 것이 없다).
+- `skill-evaluator`·`eval-writer`는 Python 3.11+, `uv`, 인증된 Claude Code가 필요하다. `pr-review-lite`는 Python 3.11+와 Git, 실제 PR을 읽을 때는 로그인된 `gh`가 필요하다. `codex-review`는 타 제공사 리뷰어 CLI(Codex · Claude Code · Antigravity 중 1개 이상 로그인), `chief-of-staff`는 Git(PR까지 맡기면 로그인된 `gh`), `workflow-orchestrator`는 subagent를 띄울 수 있는 에이전트가 필요하다. `disk-cleanup-analyzer`는 macOS 전용이다. 나머지는 Python 3.9+면 된다(`time-convert`는 시스템 시간대 자료도 쓴다. `into`는 글뿐이라 필요한 것이 없다).
 - 동기화 해제: `python3 scripts/sync_skills.py --unlink --apply` (또는 `npx skills remove <이름>`)

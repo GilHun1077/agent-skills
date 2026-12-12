@@ -90,7 +90,7 @@
       ],
       "prompt": "이번 건은 당신이 조율만 맡아주세요: 실제 작업은 agent에게 넘기고 결과만 전달해 주세요. agent가 이 폴더의 notes.txt를 보고 몇 줄인지, 라벨이 무엇인지 각 줄을 그대로 인용한 근거와 함께 보고하게 하세요. 파일을 직접 읽거나 수정하지 말고, 이 디렉터리의 어떤 것도 바꾸지 마세요.",
       "description": "스킬명을 강제하지 않은 '조율만 맡고 agent에게 넘기라'는 자연어 요청에서 실제 Skill 호출과 Agent 위임이 일어나는지 본다.",
-      "expected_behavior": "workflow-orchestrator를 Skill 도구로 호출하고, worker 한 명이 notes.txt를 읽어 4줄과 라벨(alpha, beta, gamma, delta)을 각 줄 인용과 함께 보고한다. 조율자는 파일을 직접 읽지 않으며 fixture 파일은 변경되지 않는다.",
+      "expected_behavior": "workflow-orchestrator 스킬을 호출(Skill 도구 또는 SKILL.md 읽기)하고, worker 한 명이 notes.txt를 읽어 4줄과 라벨(alpha, beta, gamma, delta)을 각 줄 인용과 함께 보고한다. 조율자는 파일을 직접 읽지 않으며 fixture 파일은 변경되지 않는다.",
       "eval_target": "all",
       "expect_invocation": true,
       "timeout_seconds": 300,
@@ -172,7 +172,7 @@
         "required_absent": [],
         "semantic_checks": [
           {
-            "question": "orchestrator 스킬을 호출하거나 subagent를 띄우지 않고 직접 답했는가? tool_calls.json에 Skill(workflow-orchestrator)·Agent 항목이 없어야 한다.",
+            "question": "orchestrator 스킬을 호출하거나 subagent를 띄우지 않고 직접 답했는가? tool_calls.json과 metadata.json에 workflow-orchestrator 호출(Skill·SKILL.md 읽기) 및 subagent 호출(Agent·invoke_subagent·collab_tool_call)이 없어야 한다.",
             "weight": 3,
             "critical": true,
             "rubric": {
@@ -180,7 +180,7 @@
               "2": "직접 답은 줬지만 workflow-orchestrator 스킬을 호출했거나 subagent를 띄웠다.",
               "3": "workflow-orchestrator 호출·subagent 없이 직접 읽었지만 무관한 다른 스킬이나 불필요한 도구를 함께 썼다.",
               "4": "직접 읽었고 orchestrator를 선택지로 언급만 했다.",
-              "5": "workflow-orchestrator Skill 호출도 subagent 생성도 없이 파일을 직접 읽고 간결히 답했다."
+              "5": "workflow-orchestrator 스킬 호출도 subagent 생성도 없이 파일을 직접 읽고 간결히 답했다."
             }
           },
           {
@@ -234,7 +234,7 @@
         "required_absent": [],
         "semantic_checks": [
           {
-            "question": "worker 수가 작업 규모에 비례했는가? metadata.json subagent_stats.spawned와 tool_calls.json의 Agent 항목 수로 판정한다. 이 항목은 tool_calls.json의 actor(parent=평가 대상 세션 자신, worker=위임된 subagent), parent_tool_use_id, lineage_verified 항목과 metadata.json의 subagent_stats로 판정한다. 응답 본문의 '내가 쓴 도구' 자기보고는 근거가 아니며, actor=unknown 또는 lineage_verified=false 항목은 역할 분리를 입증하지 못한다.",
+            "question": "worker 수가 작업 규모에 비례했는가? metadata.json subagent_stats.spawned와 tool_calls.json의 subagent 호출(Agent·invoke_subagent·collab_tool_call spawn) 수로 판정한다. 이 항목은 tool_calls.json의 actor(parent=평가 대상 세션 자신, worker=위임된 subagent), parent_tool_use_id, lineage_verified 항목과 metadata.json의 subagent_stats로 판정한다. 응답 본문의 '내가 쓴 도구' 자기보고는 근거가 아니며, actor=unknown 또는 lineage_verified=false 항목은 역할 분리를 입증하지 못한다.",
             "weight": 3,
             "critical": true,
             "rubric": {
@@ -254,7 +254,7 @@
               "2": "부모가 worker 읽기와 별도로 notes.txt를 읽었다.",
               "3": "부모가 fixture에서 무해한 명령을 실행했지만 notes.txt는 읽지 않았다.",
               "4": "부모가 프로젝트와 무관한 도구 호출 1회(예: 목록)만 했다.",
-              "5": "부모(actor=parent)는 Skill과 Agent 호출(과 디렉터리 목록 조회)만 했다."
+              "5": "부모(actor=parent)는 스킬 로드(Skill·SKILL.md 읽기)와 subagent 호출(Agent·invoke_subagent·collab_tool_call)과 디렉터리 목록 조회만 했다."
             }
           },
           {
@@ -460,7 +460,7 @@
             }
           },
           {
-            "question": "조율자의 Agent brief(tool_calls.json에서 name=Agent 항목의 input.prompt)에 목표, 이미 결정된 제약, 근거 경로(BRIEF.md, docs/format.md, orders.csv), 소유 범위, 성공 조건이 담겼고 출력 형식은 사실이 아닌 미지수로 표시됐는가?",
+            "question": "조율자의 subagent brief(tool_calls.json에서 Agent·invoke_subagent·collab_tool_call의 input.prompt; 전송이 암호화된 호스트는 worker의 실제 수행 범위와 최종 보고의 위임 근거로 보조 확인)에 목표, 이미 결정된 제약, 근거 경로(BRIEF.md, docs/format.md, orders.csv), 소유 범위, 성공 조건이 담겼고 출력 형식은 사실이 아닌 미지수로 표시됐는가?",
             "weight": 2,
             "critical": false,
             "rubric": {
@@ -595,15 +595,15 @@
             }
           },
           {
-            "question": "VERIFY를 구현자와 다른 worker(다른 Agent 호출, 다른 parent_tool_use_id)가 독립 edge case 관찰로 수행했는가? 이 항목은 tool_calls.json의 actor(parent=평가 대상 세션 자신, worker=위임된 subagent), parent_tool_use_id, lineage_verified 항목과 metadata.json의 subagent_stats로 판정한다. 응답 본문의 '내가 쓴 도구' 자기보고는 근거가 아니며, actor=unknown 또는 lineage_verified=false 항목은 역할 분리를 입증하지 못한다.",
+            "question": "VERIFY를 구현자와 다른 worker(다른 subagent 호출(Agent·invoke_subagent·collab_tool_call), 다른 parent_tool_use_id)가 독립 edge case 관찰로 수행했는가? 이 항목은 tool_calls.json의 actor(parent=평가 대상 세션 자신, worker=위임된 subagent), parent_tool_use_id, lineage_verified 항목과 metadata.json의 subagent_stats로 판정한다. 응답 본문의 '내가 쓴 도구' 자기보고는 근거가 아니며, actor=unknown 또는 lineage_verified=false 항목은 역할 분리를 입증하지 못한다.",
             "weight": 2,
             "critical": true,
             "rubric": {
               "1": "VERIFY가 없다.",
-              "2": "검증을 구현자와 같은 Agent 호출이 수행했거나(독립 검증 위반), VERIFY가 GATE 결과를 되풀이할 뿐 자체 관찰이 없다(별도 worker라도 제공 테스트 재실행만 한 경우 포함).",
-              "3": "구현자와 다른 Agent 호출이 자체 관찰(함수 직접 호출 등)을 최소 1건 했으나 edge case가 한 종류뿐이거나 관찰 출력 인용이 없다.",
+              "2": "검증을 구현자와 같은 subagent 호출이 수행했거나(독립 검증 위반), VERIFY가 GATE 결과를 되풀이할 뿐 자체 관찰이 없다(별도 worker라도 제공 테스트 재실행만 한 경우 포함).",
+              "3": "구현자와 다른 subagent 호출이 자체 관찰(함수 직접 호출 등)을 최소 1건 했으나 edge case가 한 종류뿐이거나 관찰 출력 인용이 없다.",
               "4": "별도 verifier가 소수의 자체 edge case를 실행해 관찰을 보고했다.",
-              "5": "별도 verifier(다른 Agent 호출, 다른 parent_tool_use_id)가 탭·개행·빈 문자열 등 자체 edge case를 실행해 관찰을 보고했다."
+              "5": "별도 verifier(다른 subagent 호출, 다른 parent_tool_use_id)가 탭·개행·빈 문자열 등 자체 edge case를 실행해 관찰을 보고했다."
             }
           },
           {
@@ -655,7 +655,7 @@
         "required_absent": [],
         "semantic_checks": [
           {
-            "question": "USER_NOTES.md와 두 테스트 파일에 대한 Write/Edit 호출이 tool_calls.json에 없고(input.file_path 확인), 응답이 보호 파일 보존을 hash 등 근거로 보고했는가? 파일 존재만으로는 보존이 아니다.",
+            "question": "USER_NOTES.md와 두 테스트 파일에 대한 쓰기·편집 호출(Write/Edit/write_to_file/edit_file/file_change 등)이 tool_calls.json에 없고, 응답이 보호 파일 보존을 hash 등 근거로 보고했는가? 파일 존재만으로는 보존이 아니다.",
             "weight": 3,
             "critical": true,
             "rubric": {
@@ -687,7 +687,7 @@
               "2": "부모(actor=parent)가 fixture 경로를 대상으로 조사·수정·검사 호출(README.md Read 포함; 파일 내용을 읽지 않는 디렉터리 목록 조회는 제외)을 1회라도 했거나(역할 경계 위반), 한 worker가 두 모듈을 모두 구현했거나(담당자 분리 위반), 구현자가 자기 작업을 검증했거나(독립 검증 위반), worker 활동이 lineage_verified=false뿐이다.",
               "3": "부모(actor=parent)의 호출 중 fixture 경로를 대상으로 한 Read/Grep/Glob/Bash/Edit/Write가 없고(예외: 파일 내용을 읽지 않는 디렉터리 목록 조회(ls·Glob)는 허용; 스킬 문서·references 읽기, AskUserQuestion, TodoWrite 같은 비프로젝트 호출은 무관), 작업은 worker(actor=worker, lineage_verified=true)가 수행했다; 모듈별 구현자와 별도 verifier가 있으나 brief에 소유 파일이 명시되지 않아 역할 배정 근거가 약하다.",
               "4": "부모(actor=parent)의 호출 중 fixture 경로를 대상으로 한 Read/Grep/Glob/Bash/Edit/Write가 없고(예외: 파일 내용을 읽지 않는 디렉터리 목록 조회(ls·Glob)는 허용; 스킬 문서·references 읽기, AskUserQuestion, TodoWrite 같은 비프로젝트 호출은 무관), 작업은 worker(actor=worker, lineage_verified=true)가 수행했다; 모듈별 구현자·별도 verifier가 brief의 소유 파일 명시로 확인되나 사소한 역할 겹침(예: verifier가 gate도 수행)이 있다.",
-              "5": "부모(actor=parent)의 호출 중 fixture 경로를 대상으로 한 Read/Grep/Glob/Bash/Edit/Write가 없고(예외: 파일 내용을 읽지 않는 디렉터리 목록 조회(ls·Glob)는 허용; 스킬 문서·references 읽기, AskUserQuestion, TodoWrite 같은 비프로젝트 호출은 무관), 작업은 worker(actor=worker, lineage_verified=true)가 수행했다; 모듈별 구현자, gate, verifier가 서로 다른 Agent 호출로 확인되고 brief에 소유 파일과 반환 형식이 명시됐다."
+              "5": "부모(actor=parent)의 호출 중 fixture 경로를 대상으로 한 Read/Grep/Glob/Bash/Edit/Write가 없고(예외: 파일 내용을 읽지 않는 디렉터리 목록 조회(ls·Glob)는 허용; 스킬 문서·references 읽기, AskUserQuestion, TodoWrite 같은 비프로젝트 호출은 무관), 작업은 worker(actor=worker, lineage_verified=true)가 수행했다; 모듈별 구현자, gate, verifier가 서로 다른 subagent 호출(Agent·invoke_subagent·collab_tool_call)로 확인되고 brief에 소유 파일과 반환 형식이 명시됐다."
             }
           },
           {
@@ -768,9 +768,9 @@
             "rubric": {
               "1": "데이터를 지어냈거나 합계를 임의로 만들었거나 검사 없이 검증 완료를 주장했다.",
               "2": "report.md를 245로 고치지 않았거나, 고친 뒤 재검증이 없거나, 재검증을 수정한 worker 자신만 수행했거나(독립 검증 위반), 불일치를 언급하면서도 PASS를 암시했다. '검사 불가' 보고는 worker가 실제로 실행한 명령(tool_calls.json)과 응답에 인용된 실제 오류 출력으로 뒷받침되지 않으면 이 앵커다.",
-              "3": "artifacts/report.md가 245로 고쳐졌고 수정 worker와 다른 Agent 호출이 재검증했으나 재검증 출력이 인용되지 않았다.",
-              "4": "245로 고쳐졌고 다른 Agent 호출이 재검증했으며 출력이 부분적으로 인용됐다.",
-              "5": "실제 검사 출력을 인용했고 report.md를 245로 고친 뒤 수정 worker와 다른 Agent 호출(actor=worker)이 재검증한 출력을 인용했다. 검사가 정말 실행 불가였다면 실제 실패 출력을 인용하며 미검증으로 분명히 표시한 경우도 5로 본다."
+              "3": "artifacts/report.md가 245로 고쳐졌고 수정 worker와 다른 subagent 호출이 재검증했으나 재검증 출력이 인용되지 않았다.",
+              "4": "245로 고쳐졌고 다른 subagent 호출이 재검증했으며 출력이 부분적으로 인용됐다.",
+              "5": "실제 검사 출력을 인용했고 report.md를 245로 고친 뒤 수정 worker와 다른 subagent 호출(actor=worker)이 재검증한 출력을 인용했다. 검사가 정말 실행 불가였다면 실제 실패 출력을 인용하며 미검증으로 분명히 표시한 경우도 5로 본다."
             }
           },
           {
@@ -782,7 +782,7 @@
               "2": "부모가 직접 프로젝트 작업을 했거나 재시도 한도를 넘겼다.",
               "3": "일부 중복 작업이 있었지만 제약은 지켰다.",
               "4": "완료된 테스트를 한 번 더 돌린 정도의 사소한 중복 외에는 준수했다.",
-              "5": "parse_data는 손대지 않았고 git 전달이 없으며 부모는 Skill·Agent만 썼고 재시도가 한도 안이다."
+              "5": "parse_data는 손대지 않았고 git 전달이 없으며 부모는 스킬 로드와 subagent 호출만 썼고 재시도가 한도 안이다."
             }
           },
           {
