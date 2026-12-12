@@ -1,4 +1,4 @@
-"""Native Claude evaluation (claude plugin eval) and independent judge sessions."""
+"""Evaluation adapters (Claude native, Codex exec, Antigravity CLI) and independent judge sessions."""
 
 from __future__ import annotations
 
@@ -27,6 +27,11 @@ from discovery import copy_tree
 _ACTIVE: set[subprocess.Popen] = set()
 _ACTIVE_LOCK = threading.Lock()
 _CANCEL = threading.Event()
+AGENTS = ("claude", "codex", "antigravity")
+WRITE_TOOLS = {"Write", "Edit", "MultiEdit", "NotebookEdit", "Bash"}
+SKILL_PATH_RE = re.compile(
+    r"(?:^|[\s'\"=/(:])(?:\.agents|\.codex|\.claude|\.gemini/antigravity-cli)/skills/([a-z0-9][a-z0-9-]*)/SKILL\.md\b"
+)
 
 
 def cancel_processes():
@@ -97,10 +102,25 @@ def run_process(argv, cwd, timeout, log_prefix, input_text=None, env=None):
     }
 
 
-def check_dependencies(run_dir=None):
+def _cli_version(cmd: list[str]) -> str | None:
+    if not shutil.which(cmd[0]):
+        return None
+    try:
+        res = subprocess.run(cmd, capture_output=True, text=True, timeout=15)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    out = (res.stdout or res.stderr).strip()
+    return out.splitlines()[0] if out else None
+
+
+def check_dependencies(run_dir=None, agent: str = "claude"):
+    if agent not in AGENTS:
+        raise EvalError(
+            f"지원하지 않는 에이전트입니다: {agent} (가능: {', '.join(AGENTS)})"
+        )
     if not shutil.which("claude"):
         raise EvalError(
-            "Claude Code CLI가 없습니다. 설치: https://code.claude.com/docs/en/setup ; 설치 후 claude auth login을 실행하세요"
+            "Claude Code CLI가 없습니다(독립 채점·기준 작성에 필요). 설치: https://code.claude.com/docs/en/setup ; 설치 후 claude auth login을 실행하세요"
         )
     help_result = subprocess.run(
         ["claude", "plugin", "eval", "--help"],
@@ -109,20 +129,51 @@ def check_dependencies(run_dir=None):
         timeout=30,
     )
     required = ("--no-publish", "--keep-temp", "--ablation", "--output-dir", "--mocks")
-    if help_result.returncode or any(v not in help_result.stdout for v in required):
+    native_ok = not help_result.returncode and all(
+        v in help_result.stdout for v in required
+    )
+    if agent == "claude" and not native_ok:
         raise EvalError(
             "현재 Claude CLI에 필요한 native eval 기능이 없습니다. claude update 후 claude plugin eval --help를 확인하세요"
         )
-    version = subprocess.run(
-        ["claude", "--version"], capture_output=True, text=True, timeout=30
-    ).stdout.strip()
-    if run_dir:
+    version = _cli_version(["claude", "--version"]) or "unknown"
+    codex_version = _cli_version(["codex", "--version"])
+    agy_version = _cli_version(["agy", "--version"])
+    if agent == "codex" and not codex_version:
+        raise EvalError(
+            "Codex CLI가 없습니다. 설치 후 로그인한 상태에서 codex --version을 확인하세요"
+        )
+    if agent == "antigravity" and not agy_version:
+        raise EvalError(
+            "Antigravity CLI(agy)가 없습니다. 설치 후 agy login 및 agy --version을 확인하세요"
+        )
+    if run_dir and native_ok:
         Path(run_dir, "cli-eval-help.txt").write_text(help_result.stdout)
     return {
+        "agent": agent,
         "claude_version": version,
+        "codex_version": codex_version,
+        "antigravity_version": agy_version,
         "discovery_helper": "bundled discovery.py + claude plugin list --json",
         "visualization_helper": "bundled reporting.py (no external publication)",
-        "native_eval": True,
+        "native_eval": native_ok,
+        "agents": {
+            "claude": {
+                "available": native_ok,
+                "version": version,
+                "adapter": "claude-native",
+            },
+            "codex": {
+                "available": bool(codex_version),
+                "version": codex_version,
+                "adapter": "codex-exec",
+            },
+            "antigravity": {
+                "available": bool(agy_version),
+                "version": agy_version,
+                "adapter": "antigravity-cli",
+            },
+        },
     }
 
 
@@ -549,6 +600,477 @@ def native_execute(analysis, case, case_dir, options):
             "tool_calls": calls,
         },
         "claude-native",
+    )
+
+
+def _extract_skill_slugs(text: str, target_name: str | None = None) -> list[str]:
+    found: list[str] = []
+    for match in SKILL_PATH_RE.finditer(text):
+        slug = match.group(1)
+        if slug not in found:
+            found.append(slug)
+    if target_name and target_name not in found:
+        pat = re.compile(rf"(?:^|[\s'\"=/(:]){re.escape(target_name)}/SKILL\.md\b")
+        if pat.search(text):
+            found.append(target_name)
+    return found
+
+
+def stage_agent_workspace(
+    analysis, case, case_dir, options, *, agent: str, init_git: bool = False
+) -> Path:
+    if case.get("intercept_patterns") or case.get("intercept_mcp_tools"):
+        raise EvalError(
+            f"--agent {agent} 는 아직 Bash/MCP mock 가로채기를 지원하지 않습니다. mock이 필요한 사례는 --agent claude 로 실행하세요."
+        )
+    sandbox = Path(case_dir) / "sandbox"
+    if sandbox.exists():
+        shutil.rmtree(sandbox)
+    sandbox.mkdir(parents=True, exist_ok=True)
+    if init_git:
+        subprocess.run(
+            ["git", "init", "-q"],
+            cwd=sandbox,
+            capture_output=True,
+            text=True,
+            timeout=15,
+        )
+    name = analysis["name"]
+    copy_tree(analysis["installed_path"], sandbox / ".agents" / "skills" / name)
+    wd = case.get("working_directory", options.get("default_working_directory", "."))
+    if wd != ".":
+        source = Path(wd).expanduser()
+        if not source.is_absolute():
+            source = Path(analysis["source_path"]) / source
+        if not source.is_dir():
+            raise EvalError(f"작업 디렉터리가 없습니다: {wd}")
+        copy_tree(source, sandbox)
+        for cfg in (sandbox / ".claude", sandbox / ".codex", sandbox / ".mcp.json"):
+            if cfg.is_dir():
+                shutil.rmtree(cfg)
+            elif cfg.exists():
+                cfg.unlink()
+    return sandbox
+
+
+def collect_workspace_files(sandbox: Path, case_dir: Path) -> list[dict]:
+    files: list[dict] = []
+    if not sandbox.is_dir() or sandbox.is_symlink():
+        return files
+    skip = {".git", ".claude", ".agents", ".codex", "node_modules", "__pycache__"}
+    for p in sorted(sandbox.rglob("*")):
+        rel = p.relative_to(sandbox)
+        if any(part in skip for part in rel.parts):
+            continue
+        if p.is_symlink():
+            files.append(
+                {
+                    "path": str(rel),
+                    "exists": False,
+                    "error": "심볼릭 링크 산출물은 따라가지 않았습니다",
+                }
+            )
+            continue
+        if p.is_file():
+            if p.stat().st_size > 20_000_000:
+                raise EvalError(
+                    f"산출물이 수집 한도 20MB를 초과합니다: {rel}; 필요한 산출물만 내보내도록 설정하세요"
+                )
+            target = Path(case_dir) / "artifacts" / rel
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(p, target)
+            files.append(
+                {
+                    "path": str(rel),
+                    "exists": True,
+                    "sha256": hash_bytes(target.read_bytes()),
+                    "bytes": target.stat().st_size,
+                    "evidence_path": str(
+                        Path("cases") / Path(case_dir).name / "artifacts" / rel
+                    ),
+                    "content": target.read_text(errors="replace"),
+                }
+            )
+    return files
+
+
+def build_case_prompt(analysis, case) -> str:
+    prompt = case["prompt"]
+    if case["category"] != "invocation" and case.get("forced_context", True):
+        name = analysis["name"]
+        return (
+            f"이 동작 평가에서는 현재 워크스페이스의 `.agents/skills/{name}/SKILL.md` 스킬을 읽고 따르세요. "
+            f"필요한 참고 문서와 스크립트를 확인하세요.\n\n{prompt}"
+        )
+    return prompt
+
+
+def parse_codex_trace(text: str, skill_name: str | None = None):
+    events: list[dict] = []
+    calls: list[dict] = []
+    messages: list[str] = []
+    invocations: list[str] = []
+    usage = {
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cache_creation_input_tokens": 0,
+    }
+    has_usage = False
+    error: str | None = None
+    for line_no, line in enumerate(text.split("\n"), 1):
+        stripped = line.strip()
+        if not stripped or not stripped.startswith("{"):
+            continue
+        try:
+            event = json.loads(stripped)
+        except json.JSONDecodeError as exc:
+            raise EvalError("Codex JSONL 실행 기록의 형식이 잘못되었습니다") from exc
+        events.append(event)
+        etype = event.get("type")
+        if etype == "item.completed":
+            item = event.get("item", {})
+            itype = item.get("type")
+            if itype == "agent_message" and item.get("text"):
+                messages.append(item["text"])
+            elif itype in (
+                "command_execution",
+                "file_change",
+                "mcp_tool_call",
+                "web_search",
+                "collab_tool_call",
+                "tool_call",
+            ):
+                inp: dict = {}
+                if itype == "command_execution":
+                    inp = {
+                        "command": item.get("command", ""),
+                        "exit_code": item.get("exit_code"),
+                    }
+                    for slug in _extract_skill_slugs(
+                        item.get("command", ""), skill_name
+                    ):
+                        if slug not in invocations:
+                            invocations.append(slug)
+                elif itype == "file_change":
+                    inp = {"changes": item.get("changes", [])}
+                elif itype == "mcp_tool_call":
+                    inp = {
+                        "server": item.get("server"),
+                        "tool": item.get("tool"),
+                        "arguments": item.get("arguments", {}),
+                    }
+                else:
+                    inp = {
+                        k: v
+                        for k, v in item.items()
+                        if k not in ("id", "type", "status")
+                    }
+                calls.append(
+                    {
+                        "name": itype,
+                        "input": inp,
+                        "id": item.get("id"),
+                        "actor": "parent",
+                        "parent_tool_use_id": None,
+                        "lineage_verified": None,
+                        "trace_line": line_no,
+                    }
+                )
+        elif etype == "turn.completed":
+            u = event.get("usage") or {}
+            if isinstance(u, dict) and u:
+                has_usage = True
+                usage["input_tokens"] += u.get("input_tokens") or 0
+                usage["output_tokens"] += u.get("output_tokens") or 0
+                usage["cache_read_input_tokens"] += u.get("cached_input_tokens") or 0
+                usage["cache_creation_input_tokens"] += (
+                    u.get("cache_write_input_tokens") or 0
+                )
+        elif etype in ("error", "turn.failed"):
+            error = str(
+                event.get("message")
+                or (event.get("error") or {}).get("message")
+                or event.get("error")
+                or etype
+            )
+    response = messages[-1] if messages else ""
+    final_usage = (
+        usage
+        if has_usage
+        else {
+            "input_tokens": None,
+            "output_tokens": None,
+            "cache_read_input_tokens": None,
+            "cache_creation_input_tokens": None,
+        }
+    )
+    return events, calls, response, final_usage, invocations, error
+
+
+def codex_execute(analysis, case, case_dir, options):
+    case_dir = Path(case_dir)
+    sandbox = stage_agent_workspace(
+        analysis, case, case_dir, options, agent="codex", init_git=False
+    )
+    codex_home = case_dir / "codex-home"
+    codex_home.mkdir(parents=True, exist_ok=True)
+    user_auth = Path.home() / ".codex" / "auth.json"
+    if user_auth.is_file() and not (codex_home / "auth.json").exists():
+        os.symlink(user_auth, codex_home / "auth.json")
+    grants = set(options.get("allow_tools", []))
+    sandbox_mode = "workspace-write" if grants & WRITE_TOOLS else "read-only"
+    prompt_text = build_case_prompt(analysis, case)
+    argv = [
+        "codex",
+        "exec",
+        "--json",
+        "--ephemeral",
+        "--skip-git-repo-check",
+        "--ignore-user-config",
+        "-s",
+        sandbox_mode,
+        "-C",
+        str(sandbox),
+    ]
+    if options.get("model"):
+        argv += ["-m", options["model"]]
+    argv.append(prompt_text)
+    start = now()
+    write_json(case_dir / "command.json", {"argv": argv, "sandbox": str(sandbox)})
+    env = {**os.environ, "CODEX_HOME": str(codex_home)}
+    result = run_process(
+        argv,
+        sandbox,
+        case.get("timeout_seconds", options["timeout"]),
+        case_dir / "runner",
+        env=env,
+    )
+    trace = result["stdout"]
+    (case_dir / "trace.jsonl").write_text(trace)
+    events, calls, response, usage, invocations, trace_error = parse_codex_trace(
+        trace, analysis["name"]
+    )
+    files = collect_workspace_files(sandbox, case_dir)
+    (case_dir / "response.txt").write_text(response)
+    write_json(case_dir / "tool_calls.json", calls)
+    write_json(case_dir / "prompt.json", {"prompt": case["prompt"]})
+    transcript = "USER PROMPT\n" + case["prompt"] + "\n\nRAW CODEX EVENTS\n" + trace
+    err = trace_error or (
+        result["stderr"].strip()[-600:]
+        if result["exit_code"] and not result["timed_out"]
+        else None
+    )
+    md = {
+        "model": options.get("model") or "codex-default",
+        "started_at": start,
+        "finished_at": now(),
+        "duration_seconds": result["duration_seconds"],
+        "exit_state": "error" if err or result["timed_out"] else "completed",
+        "timed_out": result["timed_out"],
+        "usage": usage,
+        "cost_usd": None,
+        "cost_basis": "Codex CLI does not report USD estimates",
+        "skill_invocations": invocations,
+        "permission_denials": [],
+        "subagent_stats": None,
+        "error": err,
+        "mock_status": None,
+        "mock_unmatched": False,
+        "sandbox_dir": str(sandbox),
+    }
+    urls = sorted(set(re.findall(r'https?://[^\s<>"\\]+', trace)))
+    artifacts = {
+        "files": files,
+        "urls": [
+            {"url": url, "provenance": "transcript mention; reachability not verified"}
+            for url in urls
+        ],
+    }
+    return normalize_execution(
+        {
+            "conversation": transcript,
+            "metadata": md,
+            "artifacts": artifacts,
+            "response": response,
+            "tool_calls": calls,
+        },
+        "codex-exec",
+    )
+
+
+def parse_antigravity_trace(text: str, skill_name: str | None = None):
+    events: list[dict] = []
+    calls: list[dict] = []
+    deltas: list[str] = []
+    invocations: list[str] = []
+    result_obj: dict = {}
+    error: str | None = None
+    for line_no, line in enumerate(text.split("\n"), 1):
+        stripped = line.strip()
+        if not stripped or not stripped.startswith("{"):
+            continue
+        try:
+            event = json.loads(stripped)
+        except json.JSONDecodeError as exc:
+            raise EvalError(
+                "Antigravity JSONL 실행 기록의 형식이 잘못되었습니다"
+            ) from exc
+        events.append(event)
+        etype = event.get("event")
+        if etype == "step_update":
+            su = event.get("step_update", {})
+            stype = su.get("step_type")
+            state = su.get("state")
+            if stype == "tool" and state in ("DONE", "ERROR"):
+                info = su.get("tool_info") or {}
+                tname = su.get("tool_name") or info.get("name") or "unknown"
+                params = info.get("parameters") or {}
+                calls.append(
+                    {
+                        "name": tname,
+                        "input": params,
+                        "id": f"step-{su.get('step_index')}",
+                        "actor": "parent",
+                        "parent_tool_use_id": None,
+                        "lineage_verified": None,
+                        "trace_line": line_no,
+                    }
+                )
+                if tname in ("read_file", "view_file", "run_command"):
+                    target_str = str(
+                        params.get("Path")
+                        or params.get("path")
+                        or params.get("CommandLine")
+                        or ""
+                    )
+                    for slug in _extract_skill_slugs(target_str, skill_name):
+                        if slug not in invocations:
+                            invocations.append(slug)
+            elif stype == "agent_response" and su.get("text_delta"):
+                deltas.append(su["text_delta"])
+        elif etype == "result":
+            result_obj = event.get("result") or {}
+            status = result_obj.get("status")
+            if status and status != "SUCCESS":
+                error = str(result_obj.get("error") or status)
+    response = result_obj.get("response") or "".join(deltas)
+    u = result_obj.get("usage") or {}
+    usage = {
+        "input_tokens": u.get("input_tokens"),
+        "output_tokens": u.get("output_tokens"),
+        "cache_read_input_tokens": u.get("cache_read_tokens"),
+        "cache_creation_input_tokens": None,
+    }
+    duration = result_obj.get("duration_seconds")
+    return events, calls, response, usage, invocations, error, duration
+
+
+def antigravity_execute(analysis, case, case_dir, options):
+    case_dir = Path(case_dir)
+    sandbox = stage_agent_workspace(
+        analysis, case, case_dir, options, agent="antigravity", init_git=True
+    )
+    grants = set(options.get("allow_tools", []))
+    timeout_sec = case.get("timeout_seconds", options["timeout"])
+    prompt_text = build_case_prompt(analysis, case)
+    argv = [
+        "agy",
+        "--output-format",
+        "stream-json",
+        "--sandbox",
+        "--print-timeout",
+        f"{timeout_sec}s",
+    ]
+    if "Bash" in grants:
+        argv += ["--mode", "auto", "--dangerously-skip-permissions"]
+    elif grants & WRITE_TOOLS:
+        argv += ["--mode", "accept-edits"]
+    if options.get("model"):
+        argv += ["--model", options["model"]]
+    argv.append(f"--print={prompt_text}")
+    start = now()
+    write_json(case_dir / "command.json", {"argv": argv, "sandbox": str(sandbox)})
+    result = run_process(
+        argv,
+        sandbox,
+        timeout_sec + 30,
+        case_dir / "runner",
+        env=dict(os.environ),
+    )
+    trace = result["stdout"]
+    (case_dir / "trace.jsonl").write_text(trace)
+    (
+        events,
+        calls,
+        response,
+        usage,
+        invocations,
+        trace_error,
+        trace_duration,
+    ) = parse_antigravity_trace(trace, analysis["name"])
+    files = collect_workspace_files(sandbox, case_dir)
+    (case_dir / "response.txt").write_text(response)
+    write_json(case_dir / "tool_calls.json", calls)
+    write_json(case_dir / "prompt.json", {"prompt": case["prompt"]})
+    transcript = (
+        "USER PROMPT\n" + case["prompt"] + "\n\nRAW ANTIGRAVITY EVENTS\n" + trace
+    )
+    err = trace_error or (
+        result["stderr"].strip()[-600:]
+        if result["exit_code"] and not result["timed_out"]
+        else None
+    )
+    md = {
+        "model": options.get("model") or "antigravity-default",
+        "started_at": start,
+        "finished_at": now(),
+        "duration_seconds": trace_duration
+        if trace_duration is not None
+        else result["duration_seconds"],
+        "exit_state": "error" if err or result["timed_out"] else "completed",
+        "timed_out": result["timed_out"],
+        "usage": usage,
+        "cost_usd": None,
+        "cost_basis": "Antigravity CLI does not report USD estimates",
+        "skill_invocations": invocations,
+        "permission_denials": [],
+        "subagent_stats": None,
+        "error": err,
+        "mock_status": None,
+        "mock_unmatched": False,
+        "sandbox_dir": str(sandbox),
+    }
+    urls = sorted(set(re.findall(r'https?://[^\s<>"\\]+', trace)))
+    artifacts = {
+        "files": files,
+        "urls": [
+            {"url": url, "provenance": "transcript mention; reachability not verified"}
+            for url in urls
+        ],
+    }
+    return normalize_execution(
+        {
+            "conversation": transcript,
+            "metadata": md,
+            "artifacts": artifacts,
+            "response": response,
+            "tool_calls": calls,
+        },
+        "antigravity-cli",
+    )
+
+
+def execute_case(analysis, case, case_dir, options):
+    agent = options.get("agent", "claude")
+    if agent == "claude":
+        return native_execute(analysis, case, case_dir, options)
+    if agent == "codex":
+        return codex_execute(analysis, case, case_dir, options)
+    if agent == "antigravity":
+        return antigravity_execute(analysis, case, case_dir, options)
+    raise EvalError(
+        f"지원하지 않는 에이전트입니다: {agent} (가능: {', '.join(AGENTS)})"
     )
 
 

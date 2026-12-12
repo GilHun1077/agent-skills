@@ -583,6 +583,7 @@ def aggregate(results, manifest):
     summary = {
         "schema_version": SCHEMA,
         "run_id": manifest["run_id"],
+        "agent": manifest.get("options", {}).get("agent", "claude"),
         "mode": mode,
         "grading": "binary" if binary else "likert",
         "total": len(results),

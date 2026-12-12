@@ -55,9 +55,11 @@ def discover(target, source=None):
     if not (p / "SKILL.md").is_file():
         roots = [
             Path.cwd() / ".claude/skills",
+            Path.cwd() / ".agents/skills",
             Path.home() / ".claude/skills",
             Path.home() / ".agents/skills",
             Path.home() / ".codex/skills",
+            Path.home() / ".gemini/antigravity-cli/skills",
             Path.cwd(),
         ]
         roots += [

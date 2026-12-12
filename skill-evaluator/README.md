@@ -1,12 +1,12 @@
 # skill-evaluator
 
-동료의 작업을 검토하듯 Claude Code 스킬을 평가한다. 실제 과제를 주고, 실제로 무엇을 하는지 지켜보고, 독립 채점자가 기록된 근거를 채점하게 한다. 세션은 이 컴퓨터의 native `claude plugin eval` sandbox에서 실행되고 산출물도 여기에 남지만, 스킬 파일·fixture·실행 근거는 모델 제공사로 전달된다.
+동료의 작업을 검토하듯 에이전트 스킬(Claude Code · Codex · Antigravity)을 평가한다. 실제 과제를 주고, 실제로 무엇을 하는지 지켜보고, 독립 채점자가 기록된 근거를 채점하게 한다. `--agent claude`(기본, `claude plugin eval`), `--agent codex`(`codex exec --json`), `--agent antigravity`(`agy --output-format stream-json --sandbox`)를 지원한다.
 
 ## 설치
 
-`SKILL.md`는 scripts와 references를 사용하므로 `skill-evaluator/` 전체를 함께 둔다. 평소의 Claude Code 스킬 설치 방식을 사용하거나 디렉터리를 `~/.claude/skills/skill-evaluator`로 복사한다. 아래 명령은 [jha0313/skills_repo](https://github.com/jha0313/skills_repo) checkout에서도 실행할 수 있다.
+`SKILL.md`는 scripts와 references를 사용하므로 `skill-evaluator/` 전체를 함께 둔다. `python3 scripts/sync_skills.py --apply`로 Claude · Codex · Antigravity에 심볼릭 링크로 연결할 수 있다.
 
-필수 환경: Python 3.11+, [uv](https://docs.astral.sh/uv/getting-started/installation/), native eval을 사용할 수 있는 인증된 Claude Code. 한 번 확인한다.
+필수 환경: Python 3.11+, [uv](https://docs.astral.sh/uv/getting-started/installation/), 인증된 Claude Code(독립 채점 및 `--agent claude`). `--agent codex`는 Codex CLI, `--agent antigravity`는 `agy` CLI가 추가로 필요하다. 한 번 확인한다.
 
 ```bash
 uv run skill-evaluator/scripts/evaluate.py doctor
@@ -18,14 +18,13 @@ uv run skill-evaluator/scripts/evaluate.py doctor
 # 사례만 만들고 멈춘다 — 처음에는 이것부터 검토
 uv run skill-evaluator/scripts/evaluate.py my-skill
 
-# 사례 4개, 채점 1회, 약 5분 — 스킬을 고쳐 가며 반복할 때
-uv run skill-evaluator/scripts/evaluate.py my-skill --yes --quick
+# 사례 4개, 채점 1회 — Claude / Codex / Antigravity 각각 평가
+uv run skill-evaluator/scripts/evaluate.py my-skill --criteria my-skill/evals/eval_criteria.yaml --agent claude --yes --quick
+uv run skill-evaluator/scripts/evaluate.py my-skill --criteria my-skill/evals/eval_criteria.yaml --agent codex --yes --quick
+uv run skill-evaluator/scripts/evaluate.py my-skill --criteria my-skill/evals/eval_criteria.yaml --agent antigravity --yes --quick
 
-# 사례 10개, 사례마다 채점 1회 — 기본
-uv run skill-evaluator/scripts/evaluate.py my-skill --yes
-
-# 사례 10개, 사례마다 채점 세션 3회(중앙값) — 전후 비교용
-uv run skill-evaluator/scripts/evaluate.py my-skill --yes --rigorous --allow-tool Write
+# 동일 기준의 에이전트 간(또는 수정 전후) 비교 HTML 생성
+uv run skill-evaluator/scripts/evaluate.py compare RUN_A RUN_B --output compare.html
 ```
 
 `my-skill`은 설치된 스킬 이름 또는 `SKILL.md`가 있는 디렉터리다. 실행은 생성된 사례의 검토 표를 출력하고, 실행하고, 채점한 뒤 사례별 한 줄로 끝난다.

@@ -1,10 +1,9 @@
 ---
 name: eval-writer
 description: 설치된 에이전트 스킬의 재현 가능한 평가 기준을 작성·개선·검증한다. 스킬 평가나 변경 전에 eval 사례, 테스트 시나리오, 수준별 루브릭, 부정 라우팅, 도구 mock fixture를 작성할 때 사용한다. 검토한 기준과 실행 인계를 만들며 스키마 유효성을 실제 스킬 평가 통과로 해석하지 않는다.
-argument-hint: "[skill-name] [--basic|--deep] [--binary]"
-allowed-tools: Read Write Edit Glob Grep Bash Skill AskUserQuestion
+compatibility: "Python >=3.11, uv. skill-evaluator/scripts/evaluate.py 검증·기준 작성 연동."
 metadata:
-  version: "1.0.0"
+  version: "1.1.0"
   dependencies:
     evaluation-framework: "skill-evaluator/scripts/evaluate.py 및 references/test_case_format.md"
     runtime: "uv, Python >=3.11, native plugin eval을 지원하는 인증된 Claude Code"

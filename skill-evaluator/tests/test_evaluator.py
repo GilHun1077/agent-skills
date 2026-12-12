@@ -1278,3 +1278,347 @@ class SessionErrorGate(unittest.TestCase):
             evaluate.session_error({"exit_state": "error", "timed_out": True})
         )
         self.assertIsNone(evaluate.session_error({"exit_state": "completed"}))
+
+
+class MultiAgentAdapters(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        self.skill_dir = self.root / "observatory-greeting"
+        self.skill_dir.mkdir()
+        (self.skill_dir / "SKILL.md").write_text(
+            "---\nname: observatory-greeting\ndescription: Observatory greeting skill.\n---\nWelcome to Observatory.\n"
+        )
+        self.analysis = {
+            "name": "observatory-greeting",
+            "installed_path": str(self.skill_dir),
+            "source_path": str(self.skill_dir),
+            "plugin_root": None,
+            "plugin_name": "evaluated-skill",
+        }
+        self.case = core.read_data(FIXTURES / "basic.yaml")["test_cases"][0]
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_parse_codex_trace_extracts_invocations_tools_usage_and_response(self):
+        trace = "\n".join(
+            [
+                "warning: Untrusted project-local configuration is disabled.",
+                json.dumps({"type": "thread.started", "thread_id": "t1"}),
+                json.dumps({"type": "turn.started"}),
+                json.dumps(
+                    {
+                        "type": "item.completed",
+                        "item": {
+                            "id": "item_1",
+                            "type": "command_execution",
+                            "command": "/bin/zsh -lc 'cat .agents/skills/observatory-greeting/SKILL.md'",
+                            "exit_code": 0,
+                            "status": "completed",
+                        },
+                    }
+                ),
+                json.dumps(
+                    {
+                        "type": "item.completed",
+                        "item": {
+                            "id": "item_2",
+                            "type": "agent_message",
+                            "text": "Welcome to Observatory.",
+                        },
+                    }
+                ),
+                json.dumps(
+                    {
+                        "type": "turn.completed",
+                        "usage": {
+                            "input_tokens": 1200,
+                            "cached_input_tokens": 800,
+                            "cache_write_input_tokens": 50,
+                            "output_tokens": 25,
+                        },
+                    }
+                ),
+            ]
+        )
+        events, calls, response, usage, inv, err = adapters.parse_codex_trace(
+            trace, "observatory-greeting"
+        )
+        self.assertEqual(len(events), 5)
+        self.assertEqual(response, "Welcome to Observatory.")
+        self.assertEqual(inv, ["observatory-greeting"])
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(calls[0]["name"], "command_execution")
+        self.assertEqual(calls[0]["actor"], "parent")
+        self.assertEqual(usage["input_tokens"], 1200)
+        self.assertEqual(usage["cache_read_input_tokens"], 800)
+        self.assertEqual(usage["cache_creation_input_tokens"], 50)
+        self.assertEqual(usage["output_tokens"], 25)
+        self.assertIsNone(err)
+
+    def test_parse_antigravity_trace_extracts_invocations_tools_usage_and_response(
+        self,
+    ):
+        trace = "\n".join(
+            [
+                json.dumps({"event": "init", "init": {"cwd": "/tmp/s"}}),
+                json.dumps(
+                    {
+                        "event": "step_update",
+                        "step_update": {
+                            "step_index": 2,
+                            "state": "DONE",
+                            "step_type": "tool",
+                            "tool_name": "read_file",
+                            "tool_info": {
+                                "name": "read_file",
+                                "parameters": {
+                                    "Path": "/tmp/s/.agents/skills/observatory-greeting/SKILL.md"
+                                },
+                            },
+                        },
+                    }
+                ),
+                json.dumps(
+                    {
+                        "event": "result",
+                        "result": {
+                            "status": "SUCCESS",
+                            "response": "Welcome to Observatory.\n",
+                            "duration_seconds": 4.2,
+                            "usage": {
+                                "input_tokens": 900,
+                                "output_tokens": 18,
+                                "cache_read_tokens": 400,
+                            },
+                        },
+                    }
+                ),
+            ]
+        )
+        events, calls, response, usage, inv, err, dur = (
+            adapters.parse_antigravity_trace(trace, "observatory-greeting")
+        )
+        self.assertEqual(len(events), 3)
+        self.assertEqual(response, "Welcome to Observatory.\n")
+        self.assertEqual(inv, ["observatory-greeting"])
+        self.assertEqual(calls[0]["name"], "read_file")
+        self.assertEqual(calls[0]["actor"], "parent")
+        self.assertEqual(usage["input_tokens"], 900)
+        self.assertEqual(usage["output_tokens"], 18)
+        self.assertEqual(usage["cache_read_input_tokens"], 400)
+        self.assertAlmostEqual(dur, 4.2)
+        self.assertIsNone(err)
+
+    def test_stage_workspace_strips_untrusted_configs_and_rejects_mocks(self):
+        fixture = self.skill_dir / "fixture"
+        (fixture / ".claude").mkdir(parents=True)
+        (fixture / ".claude/hooks.json").write_text("{}")
+        (fixture / ".mcp.json").write_text("{}")
+        (fixture / "data.txt").write_text("hello\n")
+        case = {**self.case, "working_directory": "fixture"}
+        sandbox = adapters.stage_agent_workspace(
+            self.analysis,
+            case,
+            self.root / "c1",
+            {"default_working_directory": "."},
+            agent="codex",
+        )
+        self.assertTrue(
+            (sandbox / ".agents/skills/observatory-greeting/SKILL.md").is_file()
+        )
+        self.assertTrue((sandbox / "data.txt").is_file())
+        self.assertFalse((sandbox / ".claude").exists())
+        self.assertFalse((sandbox / ".mcp.json").exists())
+
+        mocked = {
+            **case,
+            "intercept_patterns": ["echo hi"],
+            "mock_data": {"echo hi": {"stdout": "hi"}},
+        }
+        with self.assertRaises(core.EvalError):
+            adapters.stage_agent_workspace(
+                self.analysis, mocked, self.root / "c2", {}, agent="antigravity"
+            )
+
+    def test_codex_and_antigravity_execute_normalized_and_pass_routing(self):
+        from unittest.mock import patch
+
+        codex_stdout = "\n".join(
+            [
+                json.dumps(
+                    {
+                        "type": "item.completed",
+                        "item": {
+                            "id": "i1",
+                            "type": "command_execution",
+                            "command": "cat .agents/skills/observatory-greeting/SKILL.md",
+                            "exit_code": 0,
+                        },
+                    }
+                ),
+                json.dumps(
+                    {
+                        "type": "item.completed",
+                        "item": {
+                            "id": "i2",
+                            "type": "agent_message",
+                            "text": "Welcome to Observatory.",
+                        },
+                    }
+                ),
+                json.dumps(
+                    {
+                        "type": "turn.completed",
+                        "usage": {"input_tokens": 100, "output_tokens": 10},
+                    }
+                ),
+            ]
+        )
+        agy_stdout = "\n".join(
+            [
+                json.dumps(
+                    {
+                        "event": "step_update",
+                        "step_update": {
+                            "step_index": 1,
+                            "state": "DONE",
+                            "step_type": "tool",
+                            "tool_name": "read_file",
+                            "tool_info": {
+                                "parameters": {
+                                    "Path": ".agents/skills/observatory-greeting/SKILL.md"
+                                }
+                            },
+                        },
+                    }
+                ),
+                json.dumps(
+                    {
+                        "event": "result",
+                        "result": {
+                            "status": "SUCCESS",
+                            "response": "Welcome to Observatory.",
+                            "duration_seconds": 1.5,
+                            "usage": {"input_tokens": 200, "output_tokens": 12},
+                        },
+                    }
+                ),
+            ]
+        )
+        opts = {"timeout": 60, "allow_tools": [], "default_working_directory": "."}
+        for agent, stdout, adapter_name in (
+            ("codex", codex_stdout, "codex-exec"),
+            ("antigravity", agy_stdout, "antigravity-cli"),
+        ):
+            fake = {
+                "stdout": stdout,
+                "stderr": "",
+                "exit_code": 0,
+                "timed_out": False,
+                "duration_seconds": 1.2,
+            }
+            with patch.object(adapters, "run_process", return_value=fake):
+                out = adapters.execute_case(
+                    self.analysis,
+                    self.case,
+                    self.root / agent,
+                    {**opts, "agent": agent},
+                )
+            self.assertEqual(out["metadata"]["adapter"], adapter_name)
+            self.assertEqual(
+                out["metadata"]["skill_invocations"], ["observatory-greeting"]
+            )
+            checks = core.deterministic_checks(self.case, out)
+            self.assertFalse(checks["routing_failure"])
+            self.assertEqual(checks["required_present_misses"], [])
+
+    def test_agent_cli_flag_and_default(self):
+        default_opts = evaluate.resolved_options(evaluate.parse_args(["run", "x"]))
+        self.assertEqual(default_opts["agent"], "claude")
+        codex_opts = evaluate.resolved_options(
+            evaluate.parse_args(["run", "x", "--agent", "codex"])
+        )
+        self.assertEqual(codex_opts["agent"], "codex")
+        agy_opts = evaluate.resolved_options(
+            evaluate.parse_args(["run", "x", "--agent", "antigravity"])
+        )
+        self.assertEqual(agy_opts["agent"], "antigravity")
+
+    def test_compare_report_handles_none_revision_and_different_agents(self):
+        import compare_report
+
+        criteria = core.read_data(FIXTURES / "basic.yaml")
+        for tag, agent in (("run-a", "claude"), ("run-b", "codex")):
+            rd = self.root / tag
+            (rd / "cases/TC-001").mkdir(parents=True)
+            core.write_json(rd / "criteria.yaml", criteria)
+            core.write_json(
+                rd / "manifest.json",
+                {
+                    "run_id": tag,
+                    "criteria_hash": "h1",
+                    "evaluator_hash": "e1",
+                    "skill": {
+                        "name": "observatory-greeting",
+                        "skill_hash": "s1",
+                        "revision": None,
+                    },
+                    "options": {
+                        "agent": agent,
+                        "model": None,
+                        "judge_model": None,
+                        "allow_tools": [],
+                        "judge_rounds": 1,
+                        "concurrency": 4,
+                    },
+                    "dependencies": {"claude_version": "test"},
+                },
+            )
+            for c in criteria["test_cases"]:
+                cd = rd / "cases" / c["id"]
+                cd.mkdir(parents=True, exist_ok=True)
+                core.write_json(
+                    cd / "metadata.json",
+                    {
+                        "duration_seconds": 1.0,
+                        "cost_usd": None,
+                        "exit_state": "completed",
+                        "timed_out": False,
+                    },
+                )
+                core.write_json(cd / "tool_calls.json", [])
+            core.write_json(
+                rd / "summary.json",
+                {
+                    "run_id": tag,
+                    "total": 4,
+                    "passed": 4,
+                    "pass_rate": 1.0,
+                    "score": 4.3,
+                    "dimensions": {d: 4.3 for d in core.DIMENSIONS[:4]},
+                    "results": [
+                        {
+                            "case_id": c["id"],
+                            "name": c["name"],
+                            "category": c["category"],
+                            "verdict": "PASS",
+                            "score": 4.3,
+                            "status": "graded",
+                        }
+                        for c in criteria["test_cases"]
+                    ],
+                },
+            )
+        out = compare_report.build(
+            self.root / "run-a",
+            self.root / "run-b",
+            self.root / "cmp.html",
+            "claude",
+            "codex",
+        )
+        html_text = Path(out).read_text()
+        self.assertIn("실행 에이전트", html_text)
+        self.assertIn("claude", html_text)
+        self.assertIn("codex", html_text)

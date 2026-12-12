@@ -276,8 +276,8 @@ def build(before, after, out, label_a="before", label_b="after", notes=None):
     res_a = {r["case_id"]: r for r in sa["results"]}
     res_b = {r["case_id"]: r for r in sb["results"]}
     skill = ma["skill"]["name"]
-    ver_a = ma["skill"].get("revision", "")[:8]
-    ver_b = mb["skill"].get("revision", "")[:8]
+    ver_a = (ma["skill"].get("revision") or "")[:8]
+    ver_b = (mb["skill"].get("revision") or "")[:8]
 
     # ---- analyst notes (human interpretation, kept separate from computed facts) ----
     sections = parse_notes(Path(notes).read_text()) if notes else []
@@ -495,6 +495,11 @@ def build(before, after, out, label_a="before", label_b="after", notes=None):
     env_rows = []
     for key, va, vb in (
         ("시험 문제 hash", ma["criteria_hash"], mb["criteria_hash"]),
+        (
+            "실행 에이전트",
+            ma.get("options", {}).get("agent", "claude"),
+            mb.get("options", {}).get("agent", "claude"),
+        ),
         ("채점 도구 hash", ma["evaluator_hash"], mb["evaluator_hash"]),
         (
             "대상 스킬 hash (달라야 정상)",

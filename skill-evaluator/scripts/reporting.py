@@ -117,7 +117,8 @@ def write_reports(run_dir, summary, manifest, visualize=True):
         )
         or "실패한 사례가 없습니다. 관련 변경 후 반복 평가하고 스킬 없는 기준 실행과 비교하세요."
     )
-    report = f"# 스킬 평가: {manifest['skill']['name']} — {heading}\n\n실행 `{summary['run_id']}` · {label(summary['mode'])} · {label(summary['grading'])}\n\n"
+    agent = summary.get("agent") or manifest.get("options", {}).get("agent", "claude")
+    report = f"# 스킬 평가: {manifest['skill']['name']} — {heading}\n\n실행 `{summary['run_id']}` · 에이전트 `{agent}` · {label(summary['mode'])} · {label(summary['grading'])}\n\n"
     report += f"{summary['passed']}/{summary['total']} 통과 · {summary['failed']} 실패 · {summary['errors']} 오류. 사례 통과율: {display(summary['pass_rate'])}.\n\n"
     report += f"실행 비용: {display(summary['execution_cost_usd'])} USD · 채점 비용: {display(summary['judge_cost_usd'])} USD. CLI 정가 추정치이며 청구서가 아닙니다. 미확인 비용은 0이 아닙니다.\n\n"
     report += (

@@ -57,7 +57,7 @@ Claude Code 플러그인: `/plugin marketplace add GilHun1077/agent-skills` → 
 |---|---|---|
 | [codex-review](codex-review/README.md) | Claude · Antigravity → Codex | 다른 회사 모델에게 리뷰를 맡기고, 돌아온 지적을 확인한 뒤에만 반영한다 |
 | [pr-review-lite](pr-review-lite/README.md) | Claude · Codex · Antigravity | 저장소 리뷰 규칙 `REVIEW.md`를 만들고, 로컬 브랜치 리뷰(🟢🟠🔴 표) 또는 GitHub Actions PR 리뷰를 설치한다 |
-| [skill-evaluator](skill-evaluator/README.md) | Claude(현재) · Codex/Antigravity(어댑터 확장 예정) | 스킬을 격리된 세션에서 돌려 사례마다 근거와 함께 채점한다 |
+| [skill-evaluator](skill-evaluator/README.md) | Claude · Codex · Antigravity (`--agent`) | 스킬을 격리된 세션에서 돌려 사례마다 근거와 함께 채점하고 에이전트 간·전후 비교한다 |
 | [eval-writer](eval-writer/README.md) | Claude · Codex · Antigravity(기준 작성) | 스킬의 평가 기준(`eval_criteria.yaml`)을 먼저 쓴다 |
 | [skills-lint](skills-lint/README.md) | Claude · Codex · Antigravity | 설치된 스킬과 저장소의 규격 위반·겹침·깨진 링크·에이전트 경로를 점검한다 |
 

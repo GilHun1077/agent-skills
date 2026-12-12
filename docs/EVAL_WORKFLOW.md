@@ -46,11 +46,23 @@ uv run skill-evaluator/scripts/evaluate.py <스킬명>
 uv run skill-evaluator/scripts/evaluate.py validate <스킬명>/evals/eval_criteria.yaml
 ```
 
-### D. 빠른 반복 Eval (`--quick`: 사례 4개, 채점 1회)
+### D. 빠른 반복 Eval & 3-에이전트 비교 (`--quick`: 사례 4개, 채점 1회)
 ```bash
+# Claude / Codex / Antigravity 각각 동일 기준으로 평가
 uv run skill-evaluator/scripts/evaluate.py <스킬명> \
   --criteria <스킬명>/evals/eval_criteria.yaml \
-  --quick --yes
+  --agent claude --quick --yes
+
+uv run skill-evaluator/scripts/evaluate.py <스킬명> \
+  --criteria <스킬명>/evals/eval_criteria.yaml \
+  --agent codex --quick --yes
+
+uv run skill-evaluator/scripts/evaluate.py <스킬명> \
+  --criteria <스킬명>/evals/eval_criteria.yaml \
+  --agent antigravity --quick --yes
+
+# 에이전트 간 비교 HTML 생성
+uv run skill-evaluator/scripts/evaluate.py compare RUN_CLAUDE RUN_CODEX --output compare-claude-codex.html
 ```
 
 ### E. 배포/대규모 수정 전후 정밀 비교 (`--rigorous`: 사례 10개, 채점 3회 중앙값)
@@ -102,12 +114,11 @@ uv run skill-evaluator/scripts/compare_report.py \
 
 ## 6. 3-에이전트 완벽 동기화 & 개선 로드맵
 
-- **현재 (Tier 1 — 즉시 가동)**:
+- **현재 (Tier 1 + Tier 2 완료)**:
   - 12개 활성 스킬 전체를 `scripts/sync_skills.py --apply`로 Claude · Codex · Antigravity에 단일 원본 심볼릭 링크 연결.
-  - 정적 검사(`check_repo.py` + `skills-lint`)는 3-에이전트 경로와 규격을 모두 검증.
-  - 행동 평가(`skill-evaluator`)는 Claude Code `claude plugin eval` native sandbox로 실행·채점.
-- **그룹 B·C 3-에이전트 고도화 대상**:
-  - `eval-writer` / `skill-evaluator`: Claude 전용 frontmatter 정리 + `skill-evaluator/scripts/adapters.py`에 Codex(`codex exec`)·Antigravity(`agy -p --output-format stream-json --sandbox`) 어댑터 추가 → 동일 `eval_criteria.yaml`로 3-에이전트 비교 채점.
+  - 정적 검사(`check_repo.py` + `skills-lint`)는 3-에이전트 경로와 규격을 모두 검증(`오류 0 · 경고 0`).
+  - 행동 평가(`skill-evaluator`)는 `--agent claude|codex|antigravity` 3개 어댑터를 모두 지원해 동일 `eval_criteria.yaml`로 3-에이전트 실행 및 `compare` 비교 채점이 가능하다(독립 채점은 Claude 사용, Bash/MCP mock은 현재 Claude 전용).
+- **그룹 B·C 남은 3-에이전트 고도화 대상**:
   - `workflow-orchestrator`: 3-에이전트 서브에이전트 위임 패턴 실전 검증 및 튜닝.
   - `codex-review`: 현재 에이전트에 따라 다른 제공사 모델을 부르는 양방향 교차 리뷰로 확장.
   - `chief-of-staff`: Antigravity 워커 라우팅 및 기존 프로젝트 운영 패턴 통합.

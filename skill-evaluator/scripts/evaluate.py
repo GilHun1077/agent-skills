@@ -3,7 +3,7 @@
 # requires-python = ">=3.11"
 # dependencies = ["PyYAML==6.0.3"]
 # ///
-"""Claude Code의 native eval runner를 이용해 실행 근거를 보존하는 스킬 평가 도구."""
+"""Claude Code · Codex · Antigravity 3-에이전트 실행 근거를 보존하는 스킬 평가 도구."""
 
 from __future__ import annotations
 
@@ -19,9 +19,11 @@ import uuid
 from pathlib import Path
 
 from adapters import (
+    AGENTS,
     agent_json,
     cancel_processes,
     check_dependencies,
+    execute_case,
     native_execute,
 )
 from core import (
@@ -72,6 +74,7 @@ def resolved_options(args):
         "trust_target": bool(args.trust_target or yes),
         "allow_tools": args.allow_tool or [],
         "sequential": bool(getattr(args, "sequential", False)),
+        "agent": getattr(args, "agent", None) or "claude",
     }
 
 
@@ -159,7 +162,7 @@ def prepare(args, options):
         .resolve()
     )
     run.mkdir(parents=True, exist_ok=False)
-    deps = check_dependencies(run)
+    deps = check_dependencies(run, options["agent"])
     criteria_path = Path(analysis["criteria_path"])
     supplied = args.criteria or (
         str(criteria_path)
@@ -216,7 +219,11 @@ def prepare(args, options):
         "criteria_backup": backup,
         "options": options,
         "dependencies": deps,
-        "execution_adapter": "local",
+        "execution_adapter": {
+            "claude": "claude-native",
+            "codex": "codex-exec",
+            "antigravity": "antigravity-cli",
+        }[options["agent"]],
         "author_usage": author_usage,
         "pricing_configuration": {
             "source": "Claude CLI-reported cost/modelUsage",
@@ -276,6 +283,7 @@ def resume(args):
         "judge_rounds",
         "allow_tool",
         "criteria",
+        "agent",
     ]
     if any(getattr(args, k, None) for k in forbidden):
         raise EvalError(
@@ -317,6 +325,7 @@ def regrade(args):
         "criteria",
         "source",
         "target",
+        "agent",
     ]
     if any(getattr(args, k, None) for k in forbidden):
         raise EvalError(
@@ -344,7 +353,7 @@ def regrade(args):
     run_id = now().replace(":", "").replace(".", "-") + "-" + uuid.uuid4().hex[:8]
     run = Path(args.output or source.parent / run_id).expanduser().resolve()
     run.mkdir(parents=True, exist_ok=False)
-    deps = check_dependencies(run)
+    deps = check_dependencies(run, old["options"].get("agent", "claude"))
     write_json(run / "criteria.yaml", criteria)
     write_json(run / "analysis.json", analysis)
     (run / "CRITERIA_REVIEW.md").write_text(review_table(criteria))
@@ -433,8 +442,11 @@ def print_summary(run, summary, criteria):
     cases = {c["id"]: c for c in criteria["test_cases"]}
     cost = summary.get("cost_usd")
     minutes = (summary.get("wall_clock_seconds") or 0) / 60
+    agent = summary.get("agent")
     head = (
-        f"{summary['verdict']}: 사례 {summary['passed']}/{summary['total']}개 통과"
+        f"{summary['verdict']}"
+        + (f" [{agent}]" if agent else "")
+        + f": 사례 {summary['passed']}/{summary['total']}개 통과"
         + (f", 등급 {summary['grade']}" if summary.get("grade") else "")
         + (f", 약 ${cost:.2f} (CLI 추정치)" if cost is not None else "")
         + f", {minutes:.0f}분"
@@ -683,7 +695,11 @@ def execute(run, manifest, criteria, analysis):
         def run_one(case):
             d = run / "cases" / case["id"]
             d.mkdir(parents=True, exist_ok=True)
-            result = native_execute(analysis, case, d, options)
+            result = (
+                native_execute(analysis, case, d, options)
+                if options.get("agent", "claude") == "claude"
+                else execute_case(analysis, case, d, options)
+            )
             persist_execution(run, case, result)
             return result
 
@@ -877,6 +893,7 @@ def parser():
         "judge-timeout": "독립 채점 시간 제한(초)",
         "concurrency": "동시 실행 수(1~8)",
         "judge-rounds": "독립 채점 라운드 수(1/3/5)",
+        "agent": "평가 대상 실행 에이전트 (claude | codex | antigravity, 기본: claude)",
     }
     p.add_argument(
         "positional",
@@ -934,6 +951,11 @@ def parser():
     ):
         p.add_argument("--" + flag, help=help_text[flag])
     p.add_argument(
+        "--agent",
+        choices=AGENTS,
+        help=help_text["agent"],
+    )
+    p.add_argument(
         "--allow-tool",
         action="append",
         help="격리 실행에 추가로 허용할 도구(반복 가능)",
@@ -975,7 +997,7 @@ def main():
     if not 1 <= options["timeout"] <= 3600 or not 1 <= options["judge_timeout"] <= 3600:
         raise EvalError("시간 제한은 1~3600초여야 합니다")
     if args.command == "doctor":
-        print(json.dumps(check_dependencies(), indent=2))
+        print(json.dumps(check_dependencies(agent=options["agent"]), indent=2))
         return 0
     if args.command == "compare":
         if not args.target or not args.other:
@@ -986,15 +1008,21 @@ def main():
         mb = read_data(Path(args.other) / "manifest.json")
         if ma["criteria_hash"] != mb["criteria_hash"]:
             raise EvalError("A/B 평가 기준이 달라 개선 효과를 주장할 수 없습니다")
+        agent_a = ma.get("options", {}).get("agent", "claude")
+        agent_b = mb.get("options", {}).get("agent", "claude")
         if args.output:
             from compare_report import build
 
-            print(build(args.target, args.other, args.output, "before", "after"))
+            label_a = agent_a if agent_a != agent_b else "before"
+            label_b = agent_b if agent_a != agent_b else "after"
+            print(build(args.target, args.other, args.output, label_a, label_b))
         print(
             json.dumps(
                 {
                     "before": a["run_id"],
                     "after": b["run_id"],
+                    "before_agent": agent_a,
+                    "after_agent": agent_b,
                     "pass_rate_delta": b["pass_rate"] - a["pass_rate"],
                     "duration_delta_seconds": b["duration_seconds"]
                     - a["duration_seconds"],
