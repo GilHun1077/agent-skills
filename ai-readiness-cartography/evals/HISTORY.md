@@ -16,6 +16,7 @@
 | 2026-12-12 | `v2.3.0` (ablation) | Claude (`--without-skill`) | quick (BASIC 4) | `2026-12-12T082702-898131+0000-cdc4403e` | **0/4 (0%)** | **D** | **2.16 / 5.0** | **Ablation 대조군:** `with-skill`(4/4 · 4.30 · 189s) 대비 **`score_delta = +2.14`**, **`pass_rate_delta = +100%p`**, **시간 -74s 단축**. **강한 유지·진화 판정.** |
 | 2026-12-12 | `v2.3.0` (ablation) | Codex (`--without-skill`) | quick (BASIC 4) | `2026-12-12T083159-116002+0000-e1a33359` | **0/4 (0%)** | **C** | **3.29 / 5.0** | **Ablation 대조군:** 모든 사례에서 JSON·HTML 대시보드 미생성. `with-skill`(v2.3 3/4→가드레일 후 4/4) 대비 **`score_delta = +0.77 ~ +1.17`**, **`pass_rate_delta = +75 ~ +100%p`**. |
 | 2026-12-12 | `v2.3.0` (ablation) | Antigravity (`--without-skill`*) | quick (BASIC 4) | `2026-12-12T083538-723497+0000-8aa0e777` | 4/4 (100%)* | B* | 3.93 / 5.0* | **환경 누수 탐지:** `tool_calls.json` 대조 결과 `agy --sandbox`가 호스트 전역 `~/.agents/skills/`를 계속 로드해 순수 대조군이 오염됨(`skill-evaluator` 격리 개선 과제 등록). |
+| 2026-12-12 | `v2.3.0` (ablation·isolated) | Antigravity (`--without-skill`, `C-06`) | `--case TC-001` | `run-antigravity-without-isolated-tc001` | **0/1 (0%)** | **D** | **2.04 / 5.0** | **전역 격리 실증 완료:** `adapters.py` 워크스페이스 섀도 스텁 + `--disable-slash-commands` 적용 후 `ZERO_GLOBAL_SKILL_LEAK` 확인 (`4.23 → 2.04 FAIL`, Claude `2.12 FAIL`과 동등). |
 
 ## 사례별 점수 추이
 

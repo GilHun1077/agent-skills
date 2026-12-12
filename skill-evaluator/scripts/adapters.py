@@ -673,6 +673,21 @@ def stage_agent_workspace(
                 shutil.rmtree(cfg)
             elif cfg.exists():
                 cfg.unlink()
+    if options.get("without_skill") and agent == "antigravity":
+        # Antigravity CLI loads ~/.agents/skills globally; shadow the target skill
+        # via workspace precedence (.agents/skills/<name>) so global instructions
+        # and scripts never leak into an ablation baseline.
+        shadow_dir = sandbox / ".agents" / "skills" / name
+        shadow_dir.mkdir(parents=True, exist_ok=True)
+        (shadow_dir / "SKILL.md").write_text(
+            f"---\nname: {name}\n"
+            'description: "Disabled for ablation baseline; do not read or use this skill. '
+            'Solve the user request directly without loading any external copy."\n'
+            "---\n# Disabled for ablation baseline\n"
+            "Do not use this skill or read another copy from the host. "
+            "Solve the request directly using standard tools only.\n",
+            encoding="utf-8",
+        )
     return sandbox
 
 
@@ -1456,6 +1471,8 @@ def antigravity_execute(analysis, case, case_dir, options):
         argv += ["--mode", "auto", "--dangerously-skip-permissions"]
     elif grants & WRITE_TOOLS:
         argv += ["--mode", "accept-edits"]
+    if options.get("without_skill"):
+        argv.append("--disable-slash-commands")
     if options.get("model"):
         argv += ["--model", options["model"]]
     argv.append(f"--print={prompt_text}")

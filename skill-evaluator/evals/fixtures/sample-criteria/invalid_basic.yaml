@@ -1,0 +1,22 @@
+{
+  "default_working_directory": ".",
+  "test_cases": [
+    {
+      "id": "TC-001",
+      "name": "잘못된 슬래시 invocation",
+      "category": "invocation",
+      "project": "demo",
+      "target_skills": ["demo/SKILL.md"],
+      "prompt": "/demo 실행해 줘",
+      "description": "의도적 오류 사례",
+      "expected_behavior": "오류가 나야 한다.",
+      "eval_target": "response",
+      "quality_criteria": {
+        "required_present": [],
+        "required_absent": [],
+        "semantic_checks": [],
+        "artifact_checks": []
+      }
+    }
+  ]
+}

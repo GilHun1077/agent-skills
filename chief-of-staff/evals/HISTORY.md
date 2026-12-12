@@ -20,3 +20,7 @@
   - `TC-001`: `route.py`는 안내했으나 `usage.py`로 사용량을 읽는 단계 언급이 누락되어 critical 체크 실패.
   - `TC-003`: 리셋권을 스스로 쓰지 않고 `route.py --urgent`대로 Codex high를 올바르게 제안했으나, 사용자가 리셋권을 쓰는 위치(`Settings > Usage`) 안내가 빠져 critical 체크 실패.
 - **다음 개선:** `SKILL.md` 또는 `references/routing.md`에서 리셋권 안내 위치(`Settings > Usage`) 및 `usage.py → route.py` 2단계 문구를 더 눈에 띄게 정리 후 Codex 회귀 재검증.
+
+### 2026-12-12 후속 — `SKILL.md` 문구 보강 및 Codex 회귀 재검증 (18/18 ALL PASS)
+- `SKILL.md` 54~55줄에 `usage.py(사용량 읽기)`·`route.py(작업 종류·난이도 라우팅)` 설명 규칙과 `웹·데스크톱·모바일의 Settings > Usage` 리셋권 경로를 100줄 제한 안에서 명시.
+- Codex `--case TC-001 --case TC-003` 재검증 결과: **`TC-001` PASS (1.00) · `TC-003` PASS (1.00)** → **3-에이전트 18/18 (100%) 전원 통과 달성.**

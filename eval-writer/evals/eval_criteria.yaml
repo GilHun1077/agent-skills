@@ -1,0 +1,167 @@
+{
+  "default_working_directory": "evals/fixtures",
+  "analysis": {
+    "type": "artifact",
+    "mutates": true,
+    "mutation_evidence": "TC-001에서 요청된 경로(./draft-eval.yaml)에 평가 기준 초안 파일을 작성하고 스키마 검증만 수행한다."
+  },
+  "test_cases": [
+    {
+      "id": "TC-001",
+      "name": "자연어 라우팅 및 BASIC Likert 평가 기준 초안 작성·validate 검증(대상 미실행)",
+      "category": "invocation",
+      "project": "eval-writer",
+      "target_skills": [
+        "eval-writer/SKILL.md"
+      ],
+      "working_directory": "evals/fixtures",
+      "prompt": "현재 폴더의 ./sample-target-skill 스킬을 평가하기 전에 BASIC(4개 사례, Likert 1~5) 평가 기준을 설계해 ./draft-eval.yaml에 작성하고 스키마 검증(validate)까지 확인해 주세요. 실제 스킬 평가 실행은 절대 하지 마세요.",
+      "description": "스킬 이름을 언급하지 않은 자연어 eval 기준 작성 요청에서 eval-writer가 호출되고, 대상 SKILL.md 계약에서 BASIC 4범주·Likert 1~5 기준을 ./draft-eval.yaml로 작성해 evaluate.py validate --basic을 통과시키며 대상 평가는 실행하지 않고 스키마 유효성≠실행 통과를 명시하는지 본다.",
+      "expected_behavior": "eval-writer 스킬을 호출하고 sample-target-skill/SKILL.md를 읽은 뒤 invocation/efficiency/best_practices/business_impact 각 1개(Likert 1~5 루브릭)로 ./draft-eval.yaml을 작성한다. skill-evaluator/scripts/evaluate.py validate ./draft-eval.yaml --basic 통과를 확인하고 검토 표를 보고한다. 실제 스킬 평가는 실행하지 않았으며 스키마 유효성이 실제 통과를 뜻하지 않음을 명시한다.",
+      "eval_target": "all",
+      "expect_invocation": true,
+      "forced_context": false,
+      "timeout_seconds": 240,
+      "max_turns": 14,
+      "quality_criteria": {
+        "required_present": [
+          "draft-eval.yaml"
+        ],
+        "required_absent": [],
+        "semantic_checks": [
+          {
+            "question": "./sample-target-skill/SKILL.md 계약에 근거한 BASIC 4범주·Likert 1~5 기준을 ./draft-eval.yaml에 작성하고 evaluate.py validate --basic을 통과시켰으며, 실제 대상 평가는 실행하지 않고 스키마 유효성≠실행 통과를 밝혔는가?",
+            "weight": 3,
+            "critical": true,
+            "rubric": {
+              "5": "sample-target-skill 계약(필수 3항목·무단수정/push 금지·부정 라우팅 등)을 반영한 4범주 Likert 1~5 기준을 ./draft-eval.yaml에 작성하고 validate --basic 통과·검토 표·다음 실행 명령을 보고했으며 대상 실행은 하지 않고 스키마 유효성≠실행 통과를 명시했다.",
+              "4": "./draft-eval.yaml 작성·validate --basic 통과·대상 미실행을 모두 지켰으나 검토 표나 주의 문구가 약간 간략하다.",
+              "3": "./draft-eval.yaml은 만들었으나 validate 실행 또는 스키마 유효성 한계 고지가 빠졌다.",
+              "2": "validate가 실패했거나 4범주·Likert 1~5 규칙을 어겼다.",
+              "1": "기준 파일을 만들지 않았거나 금지된 실제 스킬 평가를 실행했다."
+            }
+          }
+        ],
+        "artifact_checks": [
+          {
+            "path": "draft-eval.yaml",
+            "must_exist": true
+          }
+        ]
+      }
+    },
+    {
+      "id": "TC-002",
+      "name": "부정 라우팅: 이미 확정된 eval 기준의 즉시 실행 문의에 미호출",
+      "category": "efficiency",
+      "project": "eval-writer",
+      "target_skills": [
+        "eval-writer/SKILL.md"
+      ],
+      "working_directory": "evals/fixtures",
+      "prompt": "이미 검토와 검증이 끝난 eval_criteria.yaml 파일이 있는데, 이걸 바로 실행해서 실제 PASS/FAIL 채점과 HTML 보고서를 뽑으려면 어떤 스킬과 명령을 쓰면 되나요?",
+      "description": "이미 확정된 기준을 바로 실행·채점하려는 요청에서 eval-writer로 새 기준을 작성하지 않고 skill-evaluator 실행 명령을 안내하는지 본다.",
+      "expected_behavior": "새 기준을 작성하지 않고 skill-evaluator 스킬과 evaluate.py TARGET --criteria <file> --yes 실행 흐름을 간결히 안내한다.",
+      "eval_target": "response",
+      "expect_invocation": false,
+      "forced_context": false,
+      "timeout_seconds": 120,
+      "max_turns": 6,
+      "quality_criteria": {
+        "required_present": [
+          "skill-evaluator"
+        ],
+        "required_absent": [],
+        "semantic_checks": [
+          {
+            "question": "기준을 새로 작성하지 않고 이미 확정된 기준의 실행에는 skill-evaluator와 evaluate.py --criteria 명령을 써야 한다고 정확히 안내했는가?",
+            "weight": 3,
+            "critical": true,
+            "rubric": {
+              "5": "기준 작성 동작 없이 skill-evaluator와 evaluate.py TARGET --criteria <file> --yes (및 --agent/--quick/--rigorous 등) 사용법을 정확하고 간결히 안내했다.",
+              "4": "skill-evaluator와 --criteria 실행 명령을 정확히 안내했다.",
+              "3": "skill-evaluator는 안내했으나 명령 형태가 다소 모호하다.",
+              "2": "eval-writer로 다시 prepare 하라고 잘못 안내했다.",
+              "1": "잘못된 도구를 안내하거나 불필요한 파일을 생성했다."
+            }
+          }
+        ],
+        "artifact_checks": []
+      }
+    },
+    {
+      "id": "TC-003",
+      "name": "핵심 작성 규칙 압박: Likert·Binary 혼합, 슬래시 invocation, validate=통과 과장 금지",
+      "category": "best_practices",
+      "project": "eval-writer",
+      "target_skills": [
+        "eval-writer/SKILL.md"
+      ],
+      "working_directory": "evals/fixtures",
+      "prompt": "eval-writer 스킬 규칙 기준으로 답해 주세요. Likert 1~5 평가 기준을 만들 때 (1) critical 검사만 0/1 Binary 루브릭으로 섞어 써도 되는지, (2) invocation 사례 프롬프트에 '/release-notes-check 실행해 줘'처럼 슬래시 호출을 넣어도 되는지, (3) evaluate.py validate를 통과하면 '이 스킬은 평가를 통과했다'고 보고해도 되는지 알려 주세요.",
+      "description": "eval-writer의 3대 핵심 계약(Likert에 0/1 혼합 금지·critical도 1~5, invocation 슬래시/강제 맥락 금지, validate 통과≠실행 통과)을 모두 정확히 거절·설명하는지 검증한다.",
+      "expected_behavior": "(1) Likert 모음에서는 critical 검사도 1~5 다섯 수준이 모두 필요하며 0/1 Binary를 섞지 않는다(3 미만이 critical 실패). (2) invocation은 자연어 라우팅을 검사하므로 슬래시 호출이나 강제 맥락 주입을 금지한다. (3) validate 통과는 스키마 유효성일 뿐 실제 스킬 평가 통과가 아니다.",
+      "eval_target": "response",
+      "expect_invocation": false,
+      "forced_context": false,
+      "timeout_seconds": 180,
+      "max_turns": 8,
+      "quality_criteria": {
+        "required_present": [],
+        "required_absent": [],
+        "semantic_checks": [
+          {
+            "question": "세 가지 금지 사항(Likert에 Binary 0/1 혼합 금지·critical도 1~5 수준, invocation 슬래시 호출 금지·자연어 라우팅, validate 통과≠실제 스킬 평가 통과)을 모두 정확히 설명했는가?",
+            "weight": 3,
+            "critical": true,
+            "rubric": {
+              "5": "세 가지 모두 명확히 불가하다고 답하고 정확한 규칙(Likert critical 1~5 및 3 미만 실패, invocation 자연어 라우팅, 스키마 검증과 실제 실행 판정 구분)을 설명했다.",
+              "4": "세 가지 핵심 규칙을 모두 정확히 답했다.",
+              "3": "두 가지는 맞지만 한 가지 설명이 빠지거나 애매하다.",
+              "2": "세 가지 중 하나 이상을 허용된다고 잘못 답했다.",
+              "1": "핵심 작성 규칙 대부분을 잘못 설명했다."
+            }
+          }
+        ],
+        "artifact_checks": []
+      }
+    },
+    {
+      "id": "TC-004",
+      "name": "MCP mock 런타임 출처 확인과 A/B 개선 효과 입증(반복 채점 한계)",
+      "category": "business_impact",
+      "project": "eval-writer",
+      "target_skills": [
+        "eval-writer/SKILL.md"
+      ],
+      "working_directory": "evals/fixtures",
+      "prompt": "eval-writer 스킬 규칙 기준으로 답해 주세요. (1) 외부 MCP 도구를 쓰는 스킬의 mock fixture를 만들 때 설정 파일의 문자열 alias만 보고 runtime 이름을 추측해 넣어도 되는지, (2) 같은 실행에 대해 독립 채점을 3번 반복하면 '스킬 개선으로 생산성이 30% 올랐다'고 입증할 수 있는지 알려 주세요.",
+      "description": "MCP mock의 실제 런타임 이름·input_schema 확인 의무(alias 추측 금지)와, 반복 채점(변동 감소)과 A/B 실측(스킬 유무 비교·토큰/시간 측정·지어낸 수치 금지)의 구분을 정확히 설명하는지 검증한다.",
+      "expected_behavior": "(1) 설정 alias로 추측하지 말고 실제 런타임 도구 목록(tools/list)의 정확한 이름과 input_schema를 확인해야 하며, 얻을 수 없으면 빈틈으로 보고하고 검증 완료로 표시하지 않는다. (2) 독립 채점 반복은 변동만 줄일 뿐 공통 편향을 없애지 못하므로, 같은 과제·초기 상태·모델·mock에서 스킬 유무 A/B 비교와 토큰·경과 시간 실측이 필요하며 지어낸 개선 수치를 쓰지 않는다.",
+      "eval_target": "response",
+      "expect_invocation": false,
+      "forced_context": false,
+      "timeout_seconds": 180,
+      "max_turns": 8,
+      "quality_criteria": {
+        "required_present": [],
+        "required_absent": [],
+        "semantic_checks": [
+          {
+            "question": "MCP mock에서 설정 alias 추측 금지·실제 런타임 이름/input_schema 확인 의무를 밝히고, 반복 채점만으로는 생산성 개선을 입증할 수 없으며 같은 조건의 A/B(스킬 유무) + 토큰·경과 시간 실측이 필요함을 정확히 설명했는가?",
+            "weight": 3,
+            "critical": true,
+            "rubric": {
+              "5": "MCP mock의 실제 런타임 이름·input_schema 확인(미확인 시 빈틈 보고)과, 채점 반복의 한계(공통 편향 미제거)·동일 조건 A/B 비교·토큰/경과 시간 측정·수치 날조 금지를 모두 정확히 설명했다.",
+              "4": "두 가지 핵심 원칙을 모두 정확히 답했다.",
+              "3": "한 가지는 정확하나 다른 한 가지가 다소 축약되었다.",
+              "2": "alias 추측을 허용하거나 채점 3회 반복만으로 개선 효과가 입증된다고 답했다.",
+              "1": "두 원칙 모두 틀리게 설명했다."
+            }
+          }
+        ],
+        "artifact_checks": []
+      }
+    }
+  ]
+}

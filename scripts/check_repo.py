@@ -75,7 +75,8 @@ def check_skill(d):
         if k not in SPEC | HOST:
             bad(d.name, f"규격에 없는 필드 {k}")
     for f in d.rglob("*.md"):
-        if "tests" in f.relative_to(d).parts:
+        parts = f.relative_to(d).parts
+        if "tests" in parts or (len(parts) >= 2 and parts[0] == "evals" and parts[1] == "fixtures"):
             continue
         for link in links(f.read_text(encoding="utf-8")):
             if not (f.parent / link).exists():

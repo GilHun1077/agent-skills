@@ -2051,3 +2051,30 @@ class MultiAgentAdapters(unittest.TestCase):
             core.validate_criteria(data, "basic", False, strict_counts=True)
         checked = core.validate_criteria(data, "basic", False, strict_counts=False)
         self.assertEqual(len(checked["test_cases"]), 5)
+
+    def test_antigravity_without_skill_shadows_global_skill_and_stays_out_of_artifacts(
+        self,
+    ):
+        skill_dir = self.root / "shadow-skill"
+        skill_dir.mkdir(parents=True)
+        (skill_dir / "SKILL.md").write_text(
+            "---\nname: shadow-skill\ndescription: real skill\n---\nsecret procedure\n"
+        )
+        analysis = discover(str(skill_dir))
+        case = dict(self.case, working_directory=".")
+        sandbox = adapters.stage_agent_workspace(
+            analysis,
+            case,
+            self.root / "case-agy-ablation",
+            {"timeout": 120, "without_skill": True},
+            agent="antigravity",
+        )
+        stub = sandbox / ".agents/skills/shadow-skill/SKILL.md"
+        self.assertTrue(stub.is_file())
+        text = stub.read_text(encoding="utf-8")
+        self.assertIn("Disabled for ablation baseline", text)
+        self.assertNotIn("secret procedure", text)
+        files = adapters.collect_workspace_files(
+            sandbox, self.root / "case-agy-ablation"
+        )
+        self.assertEqual(files, [])

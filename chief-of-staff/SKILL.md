@@ -51,8 +51,8 @@ metadata:
 - 완료 기준: 작업마다 종류 하나, 프로젝트 하나, 확인할 수 있는 완료 조건이 있다.
 
 ### 3. brief를 쓰고 띄운다
-`tasks/<id>/brief.md`(id는 소문자·숫자·하이픈)를 틀대로 쓴다. 띄우기 전마다 [routing.md](references/routing.md)대로 `usage.py`와 `route.py`를 돌려 공급자(Claude·Codex·Antigravity)·모델·effort를 받아 brief의 `model`에 적고, `보낼 곳: 없음`이나 `띄워도 되나: 아니오`면 띄우지 않는다. 모델을 감으로 고르지 않는다. 새 작업 공간이나 세션을 만들기 전에 `disk_relief.py --apply`를 돌린다: 디스크가 한도 이상이면 사용자가 켜 둔 정리 명령을 한 번 돌리고 다시 잰다. `보류`·`모름`이면 만들지 않고 알린다([디스크가 찼을 때](references/dispatch.md#디스크가-찼을-때)). 그다음 [dispatch.md](references/dispatch.md)대로 띄운다. 첫 줄은 항상 거기 적힌 문장이다. 여러 개면 `focus.md` 순서로, 서로 기다리지 않는 것은 함께 돌리되 하나씩 띄우고 그때마다 다시 잰다.
-**brief의 완료 조건이 비어 있으면 띄우지 않는다.** **리셋권은 사용자만 쓴다.** `route.py`가 물으라고 할 때 묻기만 한다. 완료 기준: brief의 `started`, `model`, `worker`, `workspace`가 채워졌다. `high` ship에는 출력의 리뷰 작업도 함께 만든다. 구현 뒤 다른 공급자의 scout가 리뷰하며, 한도에 닿으면 같은 공급자의 다른 모델로 볼지 묻는다.
+`tasks/<id>/brief.md`(id는 소문자·숫자·하이픈)를 틀대로 쓴다. 띄우기 전마다(또는 모델 선정 방법을 설명할 때도) [routing.md](references/routing.md)대로 `usage.py`(사용량 읽기)와 `route.py`(작업 종류·난이도 라우팅) 두 스크립트를 돌려 공급자(Claude·Codex·Antigravity)·모델·effort를 받아 brief의 `model`에 적고, `보낼 곳: 없음`이나 `띄워도 되나: 아니오`면 띄우지 않는다. 모델을 감으로 고르지 않는다. 새 작업 공간이나 세션을 만들기 전에 `disk_relief.py --apply`를 돌린다: 디스크가 한도 이상이면 사용자가 켜 둔 정리 명령을 한 번 돌리고 다시 잰다. `보류`·`모름`이면 만들지 않고 알린다([디스크가 찼을 때](references/dispatch.md#디스크가-찼을-때)). 그다음 [dispatch.md](references/dispatch.md)대로 띄운다. 첫 줄은 항상 거기 적힌 문장이다. 여러 개면 `focus.md` 순서로, 서로 기다리지 않는 것은 함께 돌리되 하나씩 띄우고 그때마다 다시 잰다.
+**brief의 완료 조건이 비어 있으면 띄우지 않는다.** **리셋권은 사용자만 쓴다.**(웹·데스크톱·모바일의 Settings > Usage에서 직접 사용, 비서실장은 쓸 수 없다.) `route.py`가 물으라고 할 때만 묻는다. 완료 기준: brief의 `started`, `model`, `worker`, `workspace`가 채워졌다. `high` ship에는 출력의 리뷰 작업도 함께 만든다. 구현 뒤 다른 공급자의 scout가 리뷰하며, 한도에 닿으면 같은 공급자의 다른 모델로 볼지 묻는다.
 
 ### 4. 결과를 받는다
 `RESULT`만 본다. 켜진 화면이나 "끝났다"는 말은 결과가 아니다. `done`이면 5단계, 나머지는 [값마다 할 일](references/dispatch.md#결과를-받으면)대로 한다. `RESULT`가 없거나 깨졌으면 완료로 치지 않는다. 완료 기준: 결과마다 다음 행동이 하나 정해졌다.

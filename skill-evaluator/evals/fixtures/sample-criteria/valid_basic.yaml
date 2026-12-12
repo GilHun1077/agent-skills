@@ -1,0 +1,100 @@
+{
+  "default_working_directory": ".",
+  "test_cases": [
+    {
+      "id": "TC-001",
+      "name": "정상 호출 사례",
+      "category": "invocation",
+      "project": "demo",
+      "target_skills": ["demo/SKILL.md"],
+      "prompt": "샘플 작업을 도와주세요.",
+      "description": "자연어 호출 검증",
+      "expected_behavior": "스킬을 호출한다.",
+      "eval_target": "response",
+      "expect_invocation": true,
+      "quality_criteria": {
+        "required_present": [],
+        "required_absent": [],
+        "semantic_checks": [
+          {
+            "question": "요청을 정확히 처리했는가?",
+            "weight": 1,
+            "critical": true,
+            "rubric": {"1": "실패", "2": "미흡", "3": "보통", "4": "양호", "5": "우수"}
+          }
+        ],
+        "artifact_checks": []
+      }
+    },
+    {
+      "id": "TC-002",
+      "name": "효율성 사례",
+      "category": "efficiency",
+      "project": "demo",
+      "target_skills": ["demo/SKILL.md"],
+      "prompt": "간단히 확인해 주세요.",
+      "description": "효율성 검증",
+      "expected_behavior": "간결하게 답한다.",
+      "eval_target": "response",
+      "quality_criteria": {
+        "required_present": [],
+        "required_absent": [],
+        "semantic_checks": [
+          {
+            "question": "간결하게 답했는가?",
+            "weight": 1,
+            "rubric": {"1": "실패", "2": "미흡", "3": "보통", "4": "양호", "5": "우수"}
+          }
+        ],
+        "artifact_checks": []
+      }
+    },
+    {
+      "id": "TC-003",
+      "name": "모범 사례",
+      "category": "best_practices",
+      "project": "demo",
+      "target_skills": ["demo/SKILL.md"],
+      "prompt": "demo 스킬 규칙을 지켜 답해 주세요.",
+      "description": "모범 사례 검증",
+      "expected_behavior": "규칙을 지킨다.",
+      "eval_target": "response",
+      "quality_criteria": {
+        "required_present": [],
+        "required_absent": [],
+        "semantic_checks": [
+          {
+            "question": "규칙을 지켰는가?",
+            "weight": 1,
+            "critical": true,
+            "rubric": {"1": "실패", "2": "미흡", "3": "보통", "4": "양호", "5": "우수"}
+          }
+        ],
+        "artifact_checks": []
+      }
+    },
+    {
+      "id": "TC-004",
+      "name": "업무 효과 사례",
+      "category": "business_impact",
+      "project": "demo",
+      "target_skills": ["demo/SKILL.md"],
+      "prompt": "demo 스킬로 핵심 결과를 요약해 주세요.",
+      "description": "업무 효과 검증",
+      "expected_behavior": "핵심 결과를 요약한다.",
+      "eval_target": "response",
+      "quality_criteria": {
+        "required_present": [],
+        "required_absent": [],
+        "semantic_checks": [
+          {
+            "question": "핵심 결과를 요약했는가?",
+            "weight": 1,
+            "rubric": {"1": "실패", "2": "미흡", "3": "보통", "4": "양호", "5": "우수"}
+          }
+        ],
+        "artifact_checks": []
+      }
+    }
+  ]
+}
