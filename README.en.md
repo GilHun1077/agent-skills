@@ -29,6 +29,7 @@ Claude Code plugin: `/plugin marketplace add GilHun1077/agent-skills` → `/plug
 | Verify | [skill-evaluator](skill-evaluator/README.md) | Runs a skill in isolated sessions and grades each case with cited evidence |
 | Verify | [eval-writer](eval-writer/README.md) | Writes reproducible evaluation criteria (`eval_criteria.yaml`) before changing a skill |
 | Verify | [skills-lint](skills-lint/README.md) | Finds spec violations, trigger overlaps, broken links, and stale paths across Claude/Codex/Antigravity skill roots |
+| Verify | [verify-gate](verify-gate/README.md) | Pre-completion verification gate enforcing automated checks, screenshot hash/manifest integrity (`verify_evidence.py`), and process cleanup |
 | Tidy up | [time-convert](time-convert/README.md) | Time zones, weekdays and time left, computed by a script |
 | Tidy up | [disk-cleanup-analyzer](disk-cleanup-analyzer/README.md) | macOS disk usage report that protects AI session folders |
 | Tidy up | [improve-token-efficiency](improve-token-efficiency/README.md) | Tokens and cost per project from session logs |

@@ -445,6 +445,42 @@ class Output(Case):
         self.assertIsNone(data["totals"]["cost_usd"])         # 가격을 모르는 모델은 금액을 추정하지 않는다
         self.assertIn("[ok]", r.stdout)
 
+    def test_재현_삭제된_git_worktree_codex_세션도_repository_url로_귀속하고_타_저장소는_분리한다(self):
+        codex_dir = self.tmp / "codex-wt"
+        codex_dir.mkdir(parents=True)
+        ssh_url = "git@" + "github.com:ExampleOrg/DemoRepo.git"
+        # 삭제된 worktree 경로지만 같은 origin URL을 가진 세션 → ours
+        (codex_dir / "rollout-2026-12-13T01-00-00-ours.jsonl").write_text("\n".join([
+            json.dumps({"timestamp": "2026-12-13T01:00:00Z", "type": "session_meta",
+                        "payload": {"cwd": "/deleted/worktree/demo-slice-1",
+                                    "git": {"repository_url": ssh_url}}}),
+            json.dumps({"timestamp": "2026-12-13T01:00:01Z", "type": "turn_context", "payload": {"model": "gpt-test"}}),
+            json.dumps({"timestamp": "2026-12-13T01:00:02Z", "type": "event_msg", "payload": {"type": "token_count", "info": {
+                "total_token_usage": {"input_tokens": 500, "cached_input_tokens": 400, "output_tokens": 30},
+                "last_token_usage": {"input_tokens": 500, "cached_input_tokens": 400, "output_tokens": 30},
+            }}}),
+        ]) + "\n", encoding="utf-8")
+        # 다른 저장소 URL 세션 → other_project
+        (codex_dir / "rollout-2026-12-13T01-05-00-other.jsonl").write_text("\n".join([
+            json.dumps({"timestamp": "2026-12-13T01:05:00Z", "type": "session_meta",
+                        "payload": {"cwd": "/deleted/worktree/other-proj",
+                                    "git": {"repository_url": "https://github.com/ExampleOrg/OtherRepo.git"}}}),
+            json.dumps({"timestamp": "2026-12-13T01:05:01Z", "type": "event_msg", "payload": {"type": "token_count", "info": {
+                "total_token_usage": {"input_tokens": 200, "cached_input_tokens": 0, "output_tokens": 10},
+                "last_token_usage": {"input_tokens": 200, "cached_input_tokens": 0, "output_tokens": 10},
+            }}}),
+        ]) + "\n", encoding="utf-8")
+        self.assertEqual(A.normalize_repo_url(ssh_url),
+                         A.normalize_repo_url("https://github.com/exampleorg/demorepo"))
+        owner_of = A.owner_finder(str(self.tmp / "demo-repo"))
+        resps, sess, notes = A.read_codex_sessions(
+            codex_dir, owner_of, repo_slug=A.normalize_repo_url("https://github.com/exampleorg/demorepo.git")
+        )
+        self.assertEqual(len(sess), 1)
+        self.assertEqual(len(resps), 1)
+        self.assertEqual(notes["other_project_responses"], 1)
+        self.assertEqual(notes["unclear_project_responses"], 0)
+
     def run_after_write(self, *more):
         self.write("s1.jsonl", line("a", "a", inp=1000, out=200, cr=9000), *more)
         self.write("s2.jsonl", line("b", "b", "claude-sonnet-5-5", inp=10, out=20))

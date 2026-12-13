@@ -500,6 +500,12 @@ class CentralDocCalibration(Base):
         self.assertEqual(r.meta["rubric_version"], "v2.3-100pt")
         self.assertEqual((r.total, r.grade), (2, "AI-Hostile"))  # E1 neutral 2/5 only
 
+    def test_sql_migrations_excluded_from_large_code_files(self):
+        self.write("db/supabase/migrations/20261213_big.sql", "SELECT 1;\n" * 600)
+        self.write("lib/large.ts", "export const x = 1;\n" * 400)
+        large = [str(p.relative_to(self.repo)) for p, _ in score.find_large_files(self.repo, threshold=300)]
+        self.assertEqual(large, ["lib/large.ts"])
+
 
 class SkillFile(unittest.TestCase):
     def test_frontmatter_and_length(self):

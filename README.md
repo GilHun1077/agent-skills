@@ -36,7 +36,7 @@ Claude Code 플러그인: `/plugin marketplace add GilHun1077/agent-skills` → 
 | **Claude Code (`claude`)** | `~/.claude/skills/<name>` | `.claude/skills/<name>` |
 | **Codex (`codex`)** | `~/.codex/skills/<name>` (및 `.agents/skills`) | `.agents/skills/<name>` |
 
-## 스킬 목록 (활성 12개)
+## 스킬 목록 (활성 13개)
 
 ### 이해한다 — "에이전트가 잘했다는데 무슨 말인지 모르겠다"
 
@@ -60,6 +60,7 @@ Claude Code 플러그인: `/plugin marketplace add GilHun1077/agent-skills` → 
 | [skill-evaluator](skill-evaluator/README.md) | Claude · Codex · Antigravity (`--agent`) | 스킬을 격리된 세션에서 돌려 사례마다 근거와 함께 채점하고 에이전트 간·전후 비교한다 |
 | [eval-writer](eval-writer/README.md) | Claude · Codex · Antigravity(기준 작성) | 스킬의 평가 기준(`eval_criteria.yaml`)을 먼저 쓴다 |
 | [skills-lint](skills-lint/README.md) | Claude · Codex · Antigravity | 설치된 스킬과 저장소의 규격 위반·겹침·깨진 링크·에이전트 경로를 점검한다 |
+| [verify-gate](verify-gate/README.md) | Claude · Codex · Antigravity | 완료 보고 전 사전 점검·자동 테스트·화면 증거 해시 무결성(`verify_evidence.py`)·프로세스 정리를 강제하는 검증 관문 |
 
 ### 매일 정리한다 — "또 이거"
 

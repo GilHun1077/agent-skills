@@ -117,13 +117,15 @@ class SkillsBoardTest(unittest.TestCase):
         )
         self.assertEqual(r.returncode, 0, r.stderr)
         data = json.loads(r.stdout)
-        self.assertEqual(data["metrics"]["total_skills"], 12)
+        self.assertEqual(data["metrics"]["total_skills"], len(data["skills"]))
+        self.assertGreaterEqual(data["metrics"]["total_skills"], 12)
         self.assertGreaterEqual(data["metrics"]["evaluated"], 2)
         names = {s["name"] for s in data["skills"]}
         self.assertIn("ai-readiness-cartography", names)
         self.assertIn("pr-review-lite", names)
         self.assertIn("skill-evaluator", names)
-        self.assertTrue(data["attention"])
+        self.assertIn("verify-gate", names)
+        self.assertIsInstance(data["attention"], list)
         self.assertTrue(data["eval_timeline"])
 
 

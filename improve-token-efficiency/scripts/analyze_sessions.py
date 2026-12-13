@@ -12,6 +12,7 @@ import functools
 import json
 import os
 import re
+import subprocess
 import sys
 import unicodedata
 from collections import Counter
@@ -102,19 +103,75 @@ def find_sessions_dir(repo, projects_root):
     return None
 
 
+def normalize_repo_url(url):
+    """Git 원격 주소를 host/owner/repo 소문자 형태로 정규화한다."""
+    if not isinstance(url, str):
+        return None
+    s = url.strip()
+    if not s:
+        return None
+    m = re.match(r"^(?:ssh://)?git@([^:/]+)[:/](.+)$", s)
+    if m:
+        s = f"{m.group(1)}/{m.group(2)}"
+    else:
+        s = re.sub(r"^https?://", "", s)
+        s = re.sub(r"^[^@/]+@", "", s)
+    s = re.sub(r"\.git$", "", s.rstrip("/"))
+    return s.lower() or None
+
+
+def git_worktree_roots(repo):
+    """git 저장소에 연결된 worktree 경로 목록을 반환한다. git이 없거나 실패하면 빈 목록."""
+    try:
+        res = subprocess.run(
+            ["git", "-C", str(repo), "worktree", "list", "--porcelain"],
+            capture_output=True, text=True, timeout=5, check=False,
+        )
+    except OSError:
+        return []
+    if res.returncode != 0:
+        return []
+    out = []
+    for line in res.stdout.splitlines():
+        if line.startswith("worktree "):
+            wt = line[len("worktree "):].strip()
+            if wt:
+                out.append(wt)
+    return out
+
+
+def git_origin_slug(repo):
+    """git origin 원격 주소를 정규화해 반환한다. 없으면 None."""
+    try:
+        res = subprocess.run(
+            ["git", "-C", str(repo), "config", "--get", "remote.origin.url"],
+            capture_output=True, text=True, timeout=5, check=False,
+        )
+    except OSError:
+        return None
+    return normalize_repo_url(res.stdout) if res.returncode == 0 else None
+
+
 def owner_finder(repo):
-    """cwd → 'ours'(이 프로젝트와 그 아래) · 'other'(기록 폴더 이름만 같은 다른 프로젝트) · None(모름)."""
+    """cwd → 'ours'(이 프로젝트·활성 worktree와 그 아래) · 'other'(기록 폴더 이름만 같은 다른 프로젝트) · None(모름)."""
     raw = os.path.abspath(os.path.expanduser(repo))
-    roots = {unicodedata.normalize("NFC", p) for p in (raw, os.path.realpath(raw))}
+    raw_roots = [raw] + [os.path.abspath(wt) for wt in git_worktree_roots(raw)]
+    roots = set()
+    for p in raw_roots:
+        roots.add(unicodedata.normalize("NFC", p))
+        roots.add(unicodedata.normalize("NFC", os.path.realpath(p)))
     names = set(candidate_dir_names(repo))
 
     def is_repo(path):
         if path in roots:
             return True
-        try:
-            return os.path.samefile(path, raw)  # 심볼릭 링크, 대소문자만 다른 경로
-        except OSError:
-            return False
+        for r in raw_roots:
+            try:
+                if os.path.samefile(path, r):  # 심볼릭 링크, 대소문자만 다른 경로
+                    return True
+            except OSError:
+                continue
+        return False
 
     @functools.lru_cache(maxsize=None)
     def owner(cwd):
@@ -311,7 +368,7 @@ def grade_of(score):
     return "F"
 
 
-def read_codex_sessions(root, owner_of=None):
+def read_codex_sessions(root, owner_of=None, repo_slug=None):
     """Codex 세션 기록(rollout-*.jsonl)에서 응답·도구·토큰을 모은다."""
     responses, sessions = [], {}
     notes = Counter()
@@ -320,7 +377,7 @@ def read_codex_sessions(root, owner_of=None):
     files = sorted(Path(root).rglob("rollout-*.jsonl"))
     for path in files:
         session_id = f"codex:{path.stem}"
-        cwd, model, last_total = None, "(모델 표시 없음)", None
+        cwd, session_slug, model, last_total = None, None, "(모델 표시 없음)", None
         local_resps, info = [], {"tools": Counter(), "reads": Counter(), "first": None, "last": None}
         with open(path, encoding="utf-8", errors="replace") as f:
             for line in f:
@@ -340,10 +397,17 @@ def read_codex_sessions(root, owner_of=None):
                 rtype, payload = rec.get("type"), rec.get("payload")
                 if not isinstance(payload, dict):
                     continue
-                if rtype == "session_meta" and isinstance(payload.get("cwd"), str):
-                    cwd = payload["cwd"]
-                elif rtype == "turn_context" and isinstance(payload.get("model"), str):
-                    model = payload["model"]
+                if rtype == "session_meta":
+                    if isinstance(payload.get("cwd"), str):
+                        cwd = payload["cwd"]
+                    git_info = payload.get("git")
+                    if isinstance(git_info, dict) and isinstance(git_info.get("repository_url"), str):
+                        session_slug = normalize_repo_url(git_info["repository_url"])
+                elif rtype == "turn_context":
+                    if not cwd and isinstance(payload.get("cwd"), str):
+                        cwd = payload["cwd"]
+                    if isinstance(payload.get("model"), str):
+                        model = payload["model"]
                 elif rtype == "response_item" and payload.get("type") in ("function_call", "custom_tool_call"):
                     info["tools"][str(payload.get("name", "unknown"))] += 1
                 elif rtype == "event_msg" and payload.get("type") == "token_count":
@@ -368,6 +432,8 @@ def read_codex_sessions(root, owner_of=None):
                         local_resps.append({"session": session_id, "model": model, "tokens": tokens,
                                             "unknown_ttl": 0, "fast": False, "geo_us": False})
         owner = "ours" if not owner_of else (owner_of(cwd) if cwd else None)
+        if owner is None and repo_slug and session_slug:
+            owner = "ours" if session_slug == repo_slug else "other"
         if owner == "ours":
             if local_resps:
                 sessions[session_id] = info
@@ -563,7 +629,8 @@ def main():
         codex_dir = Path(args.codex_sessions_dir or os.path.join(os.environ.get("CODEX_HOME") or "~/.codex", "sessions")).expanduser()
         if codex_dir.is_dir():
             found_any_dir = True
-            r, s, n = read_codex_sessions(codex_dir, owner_of)
+            repo_slug = git_origin_slug(repo) if repo else None
+            r, s, n = read_codex_sessions(codex_dir, owner_of, repo_slug=repo_slug)
             all_responses.extend(r)
             all_sessions.update(s)
             all_notes.update(n)

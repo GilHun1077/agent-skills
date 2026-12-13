@@ -18,6 +18,7 @@
         "./skill-evaluator",
         "./eval-writer",
         "./skills-lint",
+        "./verify-gate",
         "./time-convert",
         "./disk-cleanup-analyzer",
         "./improve-token-efficiency",

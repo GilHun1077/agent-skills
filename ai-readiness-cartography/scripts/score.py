@@ -965,6 +965,11 @@ def find_large_files(repo: Path, threshold: int = 300) -> list[tuple[Path, int]]
     for p in walk_files(repo):
         if p.suffix not in CODE_EXTS:
             continue
+        # Immutable SQL migration history should not be flagged as refactorable large code files
+        if p.suffix.lower() == ".sql" and any(
+            part.lower() == "migrations" for part in p.relative_to(repo).parts[:-1]
+        ):
+            continue
         ln = count_lines(p)
         if ln > threshold:
             out.append((p, ln))

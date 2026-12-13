@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "updated_at": "2026-12-12",
+  "updated_at": "2026-12-13",
   "overview": {
     "title": "Agent Skills 3-에이전트 통합 관리 & 지속적 Eval",
     "goal": "Claude Code · Codex · Antigravity 세 에이전트에서 단일 원본으로 동작하는 커스텀 스킬을 실전 프로젝트 적용과 정량 Eval로 계속 진화시킨다.",
@@ -73,6 +73,11 @@
         "date": "2026-12-12",
         "title": "전 스킬 12/12 행동 Eval·3-에이전트 교차평가 100% 완성 및 Antigravity Ablation 격리(C-06)",
         "detail": "Antigravity --without-skill 워크스페이스 섀도 스텁 + --disable-slash-commands 구현 및 ZERO_GLOBAL_SKILL_LEAK 실증(4.23→2.04 D), chief-of-staff(18/18)·disk-cleanup-analyzer(12/12) Codex 회귀 100% 회복, 메타 스킬 3종(skills-lint·eval-writer·skill-evaluator) BASIC Eval 구축 및 3-에이전트 교차평가 완료(12/12 100% 달성)"
+      },
+      {
+        "date": "2026-12-13",
+        "title": "sumi 실전 점검 버그 2건 수정 및 신규 커스텀 스킬 1호 verify-gate 출시(13/13)",
+        "detail": "improve-token-efficiency git worktree·repository_url 귀속 추가(sumi Codex 1→259세션·7.9억 토큰 복구, 50/50 OK), ai-readiness-cartography 불변 migrations/*.sql 대형 파일 제외(52/52 OK). 신규 3-에이전트 공용 스킬 verify-gate 제작 및 3-에이전트 교차평가+Ablation(+0.88 Claude A / +1.03 Codex / +1.16 Antigravity) 완료"
       }
     ],
     "planned": [
@@ -122,9 +127,9 @@
   },
   "new_skill_candidates": [
     {
-      "name": "project-bootstrap / verify-gate (후보)",
+      "name": "herdr-board-template (후보)",
       "priority": "P2",
-      "idea": "sumi의 precheck·capture·증거 보고 패턴 중 여러 프로젝트에 재사용 가능한 검증 관문만 경량 추출"
+      "idea": "sumi-chief · mochang-chief · skills-board에서 검증된 Herdr 관제 보드/승계 패턴의 범용 스캐폴딩 검토"
     }
   ],
   "skills": {
@@ -149,7 +154,8 @@
         "sumi 실전 채점(15/100) · E1 후보 79건 전수 판정(실제 불일치 1건 발견) · HTML 지도 생성 검증",
         "3-에이전트 교차 평가 완료: Claude 4.37 · Antigravity 4.29 · Codex 4.26 (12/12 PASS)",
         "v2.3: 중앙 문서형 저장소 루브릭 보정(docs/DECISIONS.md·docs/RULES.md, 비-archive 아키텍처+mermaid, REVIEW.md, 단수 eval/, 51/51 테스트 OK, sumi 15→32/100) 및 TC-003 가드레일 문구 강화",
-        "첫 --without-skill Ablation 실측: Claude +2.14점·통과율 +100%p·시간 -74s(0/4→4/4), Codex +0.77~1.17점(0/4→4/4)로 압도적 유지·진화 입증"
+        "첫 --without-skill Ablation 실측: Claude +2.14점·통과율 +100%p·시간 -74s(0/4→4/4), Codex +0.77~1.17점(0/4→4/4)로 압도적 유지·진화 입증",
+        "sumi 실전 점검 반영: 불변 migrations/*.sql 파일을 대형 코드 파일 분할 추천에서 제외(+1 회귀 테스트, 52/52 OK)"
       ],
       "next_plan": [
         "sumi 모듈별 context·CI 검증 추가 후 재채점 추적"
@@ -417,10 +423,34 @@
       "usage_cli": "python3 -I improve-token-efficiency/scripts/analyze_sessions.py --repo . --source all --out-dir ./token-report",
       "improvements_done": [
         "v2.1: --source claude|codex|antigravity|all 다중 에이전트 집계(Codex rollout·Antigravity transcript 파싱, 미지 모델 가격 미추정 원칙 유지, 49/49 OK + 실측 스모크 통과)",
-        "BASIC 4사례 구축 및 3-에이전트 교차평가 완료(11/12 PASS): Claude 4/4(4.51 A) · Antigravity 4/4(4.25 B) · Codex 3/4(3.78 B, 비밀 원문 유출 0건); SKILL.md 상·하단 미지 모델 추정 금지 강화(Codex TC-003 3.15→3.57, 사용자 명시 가정 우선 성향 기록)"
+        "BASIC 4사례 구축 및 3-에이전트 교차평가 완료(11/12 PASS): Claude 4/4(4.51 A) · Antigravity 4/4(4.25 B) · Codex 3/4(3.78 B, 비밀 원문 유출 0건); SKILL.md 상·하단 미지 모델 추정 금지 강화(Codex TC-003 3.15→3.57, 사용자 명시 가정 우선 성향 기록)",
+        "sumi 실전 버그 수정: git worktree 목록 및 Codex session_meta.git.repository_url 귀속 추가(sumi Codex 1→259세션·7.9억 토큰 복구, +1 회귀 테스트, 50/50 OK)"
       ],
       "next_plan": [
         "실전 프로젝트 다중 에이전트(--source all) 누적 분석 및 --without-skill ablation 검토"
+      ]
+    },
+    "verify-gate": {
+      "group": "검증한다",
+      "tier": "A",
+      "lifecycle": "유지·진화",
+      "priority": "P2",
+      "agents": {
+        "claude": "full",
+        "codex": "full",
+        "antigravity": "full"
+      },
+      "summary": "구현·버그 수정을 완료 보고하기 전에 사전 점검, 자동 테스트, 화면·동작 증거 캡처, 해시·보고서 무결성 검사(verify_evidence.py), 띄운 로컬 프로세스 정리를 강제하는 검증 관문이다.",
+      "when_to_use": "기능 구현·버그 수정·UI 변경을 완료 보고하거나 머지하기 전, '실제로 띄워 확인하고 증거 남겨 줘' 요청",
+      "when_not_to_use": "구현 전 설계·문서 논의, 읽기 전용 조사, PR 규칙 코드 리뷰 자체(pr-review-lite·codex-review 사용)",
+      "usage_prompt": "\"완료 보고 전에 ./evidence 폴더 증거 무결성과 보고서 점검해서 완료 가능 여부 판정해 줘\"",
+      "usage_cli": "python3 -I verify-gate/scripts/verify_evidence.py manifest ./evidence && python3 -I verify-gate/scripts/verify_evidence.py check ./evidence",
+      "improvements_done": [
+        "v0.1.0 신규 커스텀 스킬 1호 제작: sumi verify-app 핵심 검증 패턴을 3-에이전트 공용(63줄 SKILL.md) + 표준 라이브러리 verify_evidence.py(PNG/SVG/중복 해시/5대 필수 섹션/비밀값 탐지, 8/8 OK)로 추출",
+        "Day 1 3-에이전트 교차평가 & 3-에이전트 완전 격리 Ablation 완료: Claude 4/4(4.52 A, +0.88) · Codex 4.42(+1.03) · Antigravity 4/4(4.28 B, +1.16)"
+      ],
+      "next_plan": [
+        "sumi · mochang 실전 슬라이스 완료 보고에 적용하며 누락 패턴을 회귀 eval 사례로 축적"
       ]
     }
   }
